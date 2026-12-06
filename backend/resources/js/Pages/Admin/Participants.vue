@@ -1,9 +1,10 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import IndoDatePicker from '@/Components/IndoDatePicker.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 import { usePermission } from '@/Composables/usePermission';
 import { getWaChatUrl } from '@/Utils/whatsapp';
@@ -21,19 +22,49 @@ const toast = useToast();
 const { can } = usePermission();
 
 // -----------------------------------------------------------------------------
-// FILTER & SEARCH STATE
+// SESSION LAST VIEW & FILTER STATE
 // -----------------------------------------------------------------------------
-const searchQuery = ref(props.filters.search || '');
-const competitionFilter = ref(props.filters.competition_id || 'all');
-const typeFilter = ref(props.filters.participant_type || 'all');
-const roleFilter = ref(props.filters.team_role || 'all');
-const paymentFilter = ref(props.filters.payment_status || 'all');
-const checkinFilter = ref(props.filters.checkin_status || 'all');
-const schoolFilter = ref(props.filters.school_name || 'all');
+const { lastViewedId, hasSavedSession, restoreState, bindWatchers, markLastViewed, resetSession } = useTableSession('participants');
+
+const restored = restoreState({
+  search: '',
+  competition_id: 'all',
+  participant_type: 'all',
+  team_role: 'all',
+  payment_status: 'all',
+  checkin_status: 'all',
+  school_name: 'all',
+  perPage: 25,
+  page: 1,
+}, props.filters);
+
+const searchQuery = ref(restored.search || '');
+const competitionFilter = ref(restored.competition_id || 'all');
+const typeFilter = ref(restored.participant_type || 'all');
+const roleFilter = ref(restored.team_role || 'all');
+const paymentFilter = ref(restored.payment_status || 'all');
+const checkinFilter = ref(restored.checkin_status || 'all');
+const schoolFilter = ref(restored.school_name || 'all');
 
 // Pagination State
-const currentPage = ref(1);
-const perPage = ref(25);
+const currentPage = ref(Number(restored.page) || 1);
+const perPage = ref(Number(restored.perPage) || 25);
+
+bindWatchers({
+  search: searchQuery,
+  competition_id: competitionFilter,
+  participant_type: typeFilter,
+  team_role: roleFilter,
+  payment_status: paymentFilter,
+  checkin_status: checkinFilter,
+  school_name: schoolFilter,
+  perPage,
+  page: currentPage,
+});
+
+watch([searchQuery, competitionFilter, typeFilter, roleFilter, paymentFilter, checkinFilter, schoolFilter, perPage], () => {
+  currentPage.value = 1;
+});
 
 const perPageOptions = [
   { value: 10, label: '10 baris' },
@@ -160,7 +191,8 @@ const totalPages = computed(() => Math.ceil(filteredCount.value / perPage.value)
 
 // Paginated view
 const paginatedParticipants = computed(() => {
-  const start = (currentPage.value - 1) * perPage.value;
+  const safePage = Math.min(Math.max(1, currentPage.value), totalPages.value);
+  const start = (safePage - 1) * perPage.value;
   return filteredParticipants.value.slice(start, start + perPage.value);
 });
 
@@ -172,7 +204,9 @@ function resetFilters() {
   paymentFilter.value = 'all';
   checkinFilter.value = 'all';
   schoolFilter.value = 'all';
+  perPage.value = 25;
   currentPage.value = 1;
+  resetSession();
 }
 
 function goToPage(p) {
@@ -182,12 +216,44 @@ function goToPage(p) {
 }
 
 // -----------------------------------------------------------------------------
-// DETAIL MODAL STATE
+// DETAIL & PHOTO LIGHTBOX MODAL STATE
 // -----------------------------------------------------------------------------
 const showDetailModal = ref(false);
 const activeStudent = ref(null);
+const photoLightbox = ref({
+  isOpen: false,
+  url: '',
+  title: '',
+  subtitle: '',
+  downloadUrl: null,
+});
+
+function getParticipantDownloadUrl(student, type = 'formal', index = 0) {
+  if (!student?.registration_id || !student?.student_index) return null;
+  const params = new URLSearchParams({ type });
+  if (type === 'freestyle' && index > 0) params.set('index', String(index));
+  return `/admin/pendaftar/${student.registration_id}/peserta/${student.student_index}/download-foto?${params.toString()}`;
+}
+
+function openPhotoLightbox(student, url = null, type = 'formal', index = 0) {
+  const targetUrl = url || student?.photo || student?.photo_freestyle;
+  if (!targetUrl) return;
+  markLastViewed(student.id);
+  photoLightbox.value = {
+    isOpen: true,
+    url: targetUrl,
+    title: `${type === 'freestyle' ? 'Foto Gaya Bebas' : 'Pas Foto Formal'}: ${student.name}`,
+    subtitle: `${student.competition_title} • ${student.school_name}`,
+    downloadUrl: getParticipantDownloadUrl(student, type, index),
+  };
+}
+
+function closePhotoLightbox() {
+  photoLightbox.value.isOpen = false;
+}
 
 function openStudentDetail(student) {
+  markLastViewed(student.id);
   activeStudent.value = student;
   showDetailModal.value = true;
 }
@@ -236,6 +302,7 @@ const teamRoleOptions = [
 ];
 
 function openEditStudent(student) {
+  markLastViewed(student.id);
   editingStudent.value = student;
   
   // Normalisasi gender
@@ -739,7 +806,14 @@ function formatGenderFull(gender) {
           </div>
 
           <!-- Action Reset & Counter -->
-          <div class="col-6 col-md-2 col-xl-5 text-end d-flex align-items-center justify-content-end gap-2">
+          <div class="col-6 col-md-2 col-xl-5 text-end d-flex align-items-center justify-content-end gap-2 flex-wrap">
+            <span
+              v-if="hasSavedSession && (searchQuery || competitionFilter !== 'all' || typeFilter !== 'all' || roleFilter !== 'all' || paymentFilter !== 'all' || checkinFilter !== 'all' || schoolFilter !== 'all' || lastViewedId)"
+              class="badge bg-info-subtle text-info fs-10 fw-normal"
+              v-tooltip="'Filter, halaman, & baris terakhir dilihat dipulihkan otomatis dari sesi'"
+            >
+              <i class="ri-history-line me-0.5"></i> Last View
+            </span>
             <span class="text-muted fs-11 d-none d-sm-inline">
               Menampilkan <strong>{{ filteredCount }}</strong> dari {{ participants.length }} siswa
             </span>
@@ -747,7 +821,7 @@ function formatGenderFull(gender) {
               type="button" 
               @click="resetFilters" 
               class="btn btn-sm btn-ghost-secondary text-muted d-inline-flex align-items-center gap-1 fs-11"
-              title="Reset semua filter"
+              v-tooltip="'Reset semua filter & sesi tampilan terakhir'"
             >
               <i class="ri-refresh-line"></i> Reset Filter
             </button>
@@ -793,7 +867,12 @@ function formatGenderFull(gender) {
               </td>
             </tr>
 
-            <tr v-for="(item, idx) in paginatedParticipants" :key="item.id" class="cursor-pointer">
+            <tr
+              v-for="(item, idx) in paginatedParticipants"
+              :key="item.id"
+              :data-session-row-id="item.id"
+              :class="{ 'table-last-viewed': String(lastViewedId) === String(item.id) }"
+            >
               <!-- # Index -->
               <td class="text-center text-muted fw-semibold">
                 {{ (currentPage - 1) * perPage + idx + 1 }}
@@ -802,12 +881,19 @@ function formatGenderFull(gender) {
               <!-- Peserta (Siswa) Info -->
               <td>
                 <div class="d-flex align-items-center gap-2.5">
-                  <!-- Avatar Thumbnail -->
-                  <div class="avatar-xs flex-shrink-0 position-relative">
+                  <!-- Avatar Thumbnail (Klik untuk perbesar & unduh original) -->
+                  <div
+                    class="avatar-xs flex-shrink-0 position-relative"
+                    :class="{ 'cursor-pointer': item.photo || item.photo_freestyle }"
+                    @click="item.photo || item.photo_freestyle ? openPhotoLightbox(item, item.photo || item.photo_freestyle, item.photo ? 'formal' : 'freestyle') : openStudentDetail(item)"
+                    v-tooltip="item.photo || item.photo_freestyle ? 'Klik untuk perbesar & unduh foto original' : 'Klik untuk lihat profil siswa'"
+                  >
                     <img 
                       v-if="item.photo" 
                       :src="item.photo" 
                       :alt="item.name"
+                      loading="lazy"
+                      decoding="async"
                       class="rounded-circle w-100 h-100 object-fit-cover border shadow-2xs" 
                       @error="$event.target.style.display='none'"
                     />
@@ -822,7 +908,7 @@ function formatGenderFull(gender) {
                     <span 
                       v-if="item.is_captain" 
                       class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-warning text-dark p-0.5 border border-white"
-                      title="Kapten / Ketua Tim"
+                      v-tooltip="'Kapten / Ketua Tim'"
                       style="font-size: 8px;"
                     >
                       <i class="ri-vip-crown-fill"></i>
@@ -885,9 +971,16 @@ function formatGenderFull(gender) {
 
               <!-- Asal Sekolah -->
               <td>
-                <div class="fw-semibold text-dark text-truncate" style="max-width: 220px;" :title="item.school_name">
-                  {{ item.school_name }}
-                </div>
+                <Link
+                  :href="`/admin/pendaftar/sekolah?school=${encodeURIComponent(item.school_name || '')}`"
+                  @click="markLastViewed(item.id)"
+                  class="fw-semibold text-dark text-decoration-none d-inline-flex align-items-center gap-1"
+                  style="max-width: 220px;"
+                  v-tooltip="`Buka halaman detail kontingen ${item.school_name}`"
+                >
+                  <span class="text-truncate">{{ item.school_name }}</span>
+                  <i class="ri-arrow-right-up-line text-primary fs-12 flex-shrink-0"></i>
+                </Link>
                 <div class="text-muted fs-11" v-if="item.school_district">
                   <i class="ri-map-pin-line me-0.5"></i> Kec. {{ item.school_district }}
                 </div>
@@ -1033,12 +1126,32 @@ function formatGenderFull(gender) {
               <!-- Aksi -->
               <td class="text-center d-print-none">
                 <div class="d-flex align-items-center justify-content-center gap-1">
+                  <!-- Unduh Pas Foto Original -->
+                  <a
+                    v-if="item.photo"
+                    :href="getParticipantDownloadUrl(item, 'formal')"
+                    @click="markLastViewed(item.id)"
+                    class="btn btn-sm btn-ghost-success btn-icon fs-14"
+                    v-tooltip="'Unduh Pas Foto Original (Resolusi Asli)'"
+                  >
+                    <i class="ri-download-2-line"></i>
+                  </a>
+                  <a
+                    v-else-if="item.photo_freestyle"
+                    :href="getParticipantDownloadUrl(item, 'freestyle', 0)"
+                    @click="markLastViewed(item.id)"
+                    class="btn btn-sm btn-ghost-success btn-icon fs-14"
+                    v-tooltip="'Unduh Foto Gaya Bebas Original'"
+                  >
+                    <i class="ri-image-download-line"></i>
+                  </a>
+
                   <!-- Edit Student Button -->
                   <button 
                     type="button" 
                     @click="openEditStudent(item)"
                     class="btn btn-sm btn-ghost-warning btn-icon fs-14"
-                    title="Edit Biodata Siswa"
+                    v-tooltip="'Edit Biodata Siswa'"
                   >
                     <i class="ri-edit-line"></i>
                   </button>
@@ -1048,7 +1161,7 @@ function formatGenderFull(gender) {
                     type="button" 
                     @click="openStudentDetail(item)"
                     class="btn btn-sm btn-ghost-primary btn-icon fs-14"
-                    title="Lihat Profil Siswa"
+                    v-tooltip="'Lihat Profil & Foto Siswa'"
                   >
                     <i class="ri-eye-line"></i>
                   </button>
@@ -1056,8 +1169,9 @@ function formatGenderFull(gender) {
                   <!-- Link to Registration Form -->
                   <Link 
                     :href="`/admin/pendaftar/${item.registration_id}`"
+                    @click="markLastViewed(item.id)"
                     class="btn btn-sm btn-ghost-secondary btn-icon fs-14"
-                    title="Buka Pendaftaran Delegasi"
+                    v-tooltip="'Buka Pendaftaran Delegasi'"
                   >
                     <i class="ri-external-link-line"></i>
                   </Link>
@@ -1171,7 +1285,13 @@ function formatGenderFull(gender) {
             <div class="row g-4">
               <!-- Kolom Kiri: Pas Foto & Status Tim -->
               <div class="col-12 col-md-4 text-center border-end-md">
-                <div class="mx-auto position-relative" style="width: 140px; height: 180px;">
+                <div
+                  class="mx-auto position-relative"
+                  :class="{ 'cursor-pointer': activeStudent.photo || activeStudent.photo_freestyle }"
+                  style="width: 140px; height: 180px;"
+                  @click="(activeStudent.photo || activeStudent.photo_freestyle) && openPhotoLightbox(activeStudent, activeStudent.photo || activeStudent.photo_freestyle, activeStudent.photo ? 'formal' : 'freestyle')"
+                  v-tooltip="(activeStudent.photo || activeStudent.photo_freestyle) ? 'Klik untuk memperbesar & unduh foto original' : ''"
+                >
                   <img 
                     v-if="activeStudent.photo" 
                     :src="activeStudent.photo" 
@@ -1193,6 +1313,25 @@ function formatGenderFull(gender) {
                   >
                     <i class="ri-vip-crown-fill me-1"></i> {{ activeStudent.team_role || 'Ketua / Kapten' }}
                   </div>
+                </div>
+
+                <!-- Tombol Aksi Cepat Pas Foto Original di Modal Profil -->
+                <div v-if="activeStudent.photo" class="d-flex justify-content-center gap-1.5 mt-2">
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-outline-primary"
+                    @click="openPhotoLightbox(activeStudent, activeStudent.photo, 'formal')"
+                    v-tooltip="'Perbesar Pas Foto'"
+                  >
+                    <i class="ri-zoom-in-line me-0.5"></i> Perbesar
+                  </button>
+                  <a
+                    :href="getParticipantDownloadUrl(activeStudent, 'formal')"
+                    class="btn btn-xs btn-success"
+                    v-tooltip="'Unduh Pas Foto Formal Original (Resolusi Asli)'"
+                  >
+                    <i class="ri-download-2-line me-0.5"></i> Unduh Original
+                  </a>
                 </div>
 
                 <h6 class="fw-bold text-dark fs-15 mt-3 mb-1">{{ activeStudent.name }}</h6>
@@ -1219,9 +1358,25 @@ function formatGenderFull(gender) {
                 <!-- Foto Bebas jika ada -->
                 <div v-if="activeStudent.photo_freestyle" class="mt-3">
                   <span class="text-muted fs-11 d-block mb-1">Foto Bebas / Gaya:</span>
-                  <a :href="activeStudent.photo_freestyle" target="_blank" class="btn btn-2xs btn-outline-secondary">
-                    <i class="ri-image-line me-1"></i> Lihat Foto Bebas
-                  </a>
+                  <div class="d-flex flex-wrap justify-content-center gap-1.5">
+                    <template v-for="(fsUrl, fsIdx) in (activeStudent.photo_freestyle_list?.length ? activeStudent.photo_freestyle_list : [activeStudent.photo_freestyle])" :key="fsIdx">
+                      <button
+                        type="button"
+                        @click="openPhotoLightbox(activeStudent, fsUrl, 'freestyle', fsIdx)"
+                        class="btn btn-2xs btn-outline-secondary"
+                        v-tooltip="`Lihat Foto Bebas #${fsIdx + 1}`"
+                      >
+                        <i class="ri-image-line me-0.5"></i> Lihat #{{ fsIdx + 1 }}
+                      </button>
+                      <a
+                        :href="getParticipantDownloadUrl(activeStudent, 'freestyle', fsIdx)"
+                        class="btn btn-2xs btn-outline-success"
+                        v-tooltip="`Unduh Foto Bebas Original #${fsIdx + 1}`"
+                      >
+                        <i class="ri-download-2-line me-0.5"></i> Unduh #{{ fsIdx + 1 }}
+                      </a>
+                    </template>
+                  </div>
                 </div>
               </div>
 
@@ -1318,7 +1473,14 @@ function formatGenderFull(gender) {
                     <div class="row g-2">
                       <div class="col-12">
                         <span class="text-muted fs-11 d-block">Asal Sekolah:</span>
-                        <span class="fw-bold text-dark fs-12">{{ activeStudent.school_name }}</span>
+                        <Link
+                          :href="`/admin/pendaftar/sekolah?school=${encodeURIComponent(activeStudent.school_name || '')}`"
+                          class="fw-bold text-primary fs-12 text-decoration-none d-inline-flex align-items-center gap-1"
+                          v-tooltip="'Buka halaman detail khusus kontingen sekolah ini'"
+                        >
+                          <span>{{ activeStudent.school_name }}</span>
+                          <i class="ri-external-link-line fs-12"></i>
+                        </Link>
                         <span v-if="activeStudent.school_district" class="text-muted fs-11 ms-1">
                           (Kec. {{ activeStudent.school_district }})
                         </span>
@@ -1568,6 +1730,59 @@ function formatGenderFull(gender) {
               <i v-else class="ri-save-line"></i>
               <span>{{ isSavingStudent ? 'Menyimpan...' : 'Simpan Perubahan' }}</span>
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================== -->
+    <!-- MODAL LIGHTBOX PENAMPIL FOTO + UNDUH FOTO ORIGINAL             -->
+    <!-- ============================================================== -->
+    <div
+      v-if="photoLightbox.isOpen"
+      class="modal fade show d-block"
+      tabindex="-1"
+      style="background: rgba(0,0,0,0.82); z-index: 1080;"
+      @click.self="closePhotoLightbox"
+    >
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-2xl bg-dark text-white rounded-4 overflow-hidden">
+          <div class="modal-header border-secondary p-3">
+            <div>
+              <h6 class="modal-title fs-14 text-white mb-0 d-flex align-items-center gap-2">
+                <i class="ri-image-line text-primary"></i>
+                <span>{{ photoLightbox.title }}</span>
+              </h6>
+              <small v-if="photoLightbox.subtitle" class="text-white-50 fs-11">{{ photoLightbox.subtitle }}</small>
+            </div>
+            <button type="button" class="btn-close btn-close-white" @click="closePhotoLightbox" v-tooltip="'Tutup Pratinjau'"></button>
+          </div>
+          <div class="modal-body p-2 text-center bg-black bg-opacity-50">
+            <img
+              :src="photoLightbox.url"
+              :alt="photoLightbox.title"
+              class="img-fluid rounded"
+              style="max-height: 75vh; object-fit: contain;"
+            />
+          </div>
+          <div class="modal-footer border-secondary p-2.5 d-flex justify-content-between flex-wrap gap-2">
+            <span class="fs-11 text-white-50 text-truncate font-monospace" style="max-width: 280px;">
+              {{ photoLightbox.url }}
+            </span>
+            <div class="d-flex gap-2">
+              <a
+                v-if="photoLightbox.downloadUrl"
+                :href="photoLightbox.downloadUrl"
+                class="btn btn-sm btn-success d-inline-flex align-items-center gap-1"
+                v-tooltip="'Unduh file foto original tanpa kompresi'"
+              >
+                <i class="ri-download-2-line"></i> Unduh Foto Original
+              </a>
+              <a :href="photoLightbox.url" target="_blank" class="btn btn-sm btn-primary" v-tooltip="'Buka file di tab baru'">
+                <i class="ri-external-link-line me-1"></i> Buka Asli
+              </a>
+              <button type="button" class="btn btn-sm btn-secondary" @click="closePhotoLightbox">Tutup</button>
+            </div>
           </div>
         </div>
       </div>

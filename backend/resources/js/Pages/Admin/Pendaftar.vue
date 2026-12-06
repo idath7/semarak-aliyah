@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import ManualRegistrationModal from '@/Components/ManualRegistrationModal.vue';
 import { initEcho } from '@/echo';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { usePermission } from '@/Composables/usePermission';
@@ -20,11 +21,59 @@ const props = defineProps({
   filters: { type: Object, default: () => ({}) },
 });
 
-const searchQuery = ref(props.filters.search || '');
-const selectedStatus = ref(props.filters.status || 'all');
-const selectedCompetition = ref(props.filters.competition || 'all');
+const { lastViewedId, hasSavedSession, restoreState, bindWatchers, markLastViewed, resetSession } = useTableSession('pendaftar');
+
+const restoredState = restoreState({
+  search: '',
+  status: 'all',
+  competition: 'all',
+  perPage: 25,
+  page: 1,
+}, props.filters);
+
+const searchQuery = ref(restoredState.search || '');
+const selectedStatus = ref(restoredState.status || 'all');
+const selectedCompetition = ref(restoredState.competition || 'all');
+const perPage = ref(restoredState.perPage ?? 25);
+const currentPage = ref(Number(restoredState.page) || 1);
+
 const registrationsList = ref([...props.registrations]);
 const competitionsList = ref([...props.competitions]);
+
+watch(() => props.registrations, (val) => {
+  registrationsList.value = Array.isArray(val) ? [...val] : [];
+}, { deep: true });
+
+bindWatchers({
+  search: searchQuery,
+  status: selectedStatus,
+  competition: selectedCompetition,
+  perPage,
+  page: currentPage,
+});
+
+watch([searchQuery, selectedStatus, selectedCompetition, perPage], () => {
+  currentPage.value = 1;
+});
+
+const competitionFilterOptions = computed(() => {
+  const opts = [{ value: 'all', label: 'Semua Cabang Lomba' }];
+  competitionsList.value.forEach(c => {
+    opts.push({
+      value: String(c.id),
+      label: c.title,
+    });
+  });
+  return opts;
+});
+
+const perPageOptions = [
+  { value: 10, label: '10 baris' },
+  { value: 25, label: '25 baris' },
+  { value: 50, label: '50 baris' },
+  { value: 100, label: '100 baris' },
+  { value: 'all', label: 'Semua data' },
+];
 
 // Input Manual modal state
 const showManualModal = ref(false);
@@ -75,6 +124,7 @@ const selectedNewComp = computed(() => {
 });
 
 function openSwitchCompModal(reg) {
+  markLastViewed(reg.id);
   activeSwitchReg.value = reg;
   switchForm.value = {
     new_competition_id: '',
@@ -139,11 +189,53 @@ const filteredRegistrations = computed(() => {
     const matchStatus = selectedStatus.value === 'all' || 
       reg.payment_status === selectedStatus.value ||
       reg.registration_status === selectedStatus.value;
-    const matchComp = selectedCompetition.value === 'all' || reg.competition_id === selectedCompetition.value;
+    const matchComp = selectedCompetition.value === 'all' || String(reg.competition_id) === String(selectedCompetition.value);
 
     return matchQuery && matchStatus && matchComp;
   });
 });
+
+const totalPages = computed(() => {
+  if (perPage.value === 'all') return 1;
+  const size = Number(perPage.value) || 25;
+  return Math.max(1, Math.ceil(filteredRegistrations.value.length / size));
+});
+
+const safeCurrentPage = computed(() => {
+  return Math.min(Math.max(1, currentPage.value), totalPages.value);
+});
+
+const paginatedRegistrations = computed(() => {
+  if (perPage.value === 'all') return filteredRegistrations.value;
+  const size = Number(perPage.value) || 25;
+  const start = (safeCurrentPage.value - 1) * size;
+  return filteredRegistrations.value.slice(start, start + size);
+});
+
+function rowNumber(idx) {
+  if (perPage.value === 'all') return idx + 1;
+  const size = Number(perPage.value) || 25;
+  return (safeCurrentPage.value - 1) * size + idx + 1;
+}
+
+function goToPage(p) {
+  if (p >= 1 && p <= totalPages.value) {
+    currentPage.value = p;
+  }
+}
+
+function resetAllFilters() {
+  searchQuery.value = '';
+  selectedStatus.value = 'all';
+  selectedCompetition.value = 'all';
+  perPage.value = 25;
+  currentPage.value = 1;
+  resetSession();
+}
+
+function getSchoolDetailUrl(schoolName) {
+  return `/admin/pendaftar/sekolah?school=${encodeURIComponent(String(schoolName || '').trim())}`;
+}
 
 // Dynamic counts for filter pills
 const countAll = computed(() => registrationsList.value.length);
@@ -208,6 +300,7 @@ function formatDate(dateStr) {
 
 // 1-Click Quick Verification Toggle for both pendaftaran & pembayaran
 function toggleVerification(reg) {
+  markLastViewed(reg.id);
   const isFullyVerified = reg.payment_status === 'Terverifikasi' && reg.registration_status === 'Terverifikasi';
   const nextStatus = isFullyVerified ? 'Menunggu Verifikasi' : 'Terverifikasi';
   router.post(`/admin/verify/${reg.id}`, { 
@@ -228,6 +321,7 @@ function toggleVerification(reg) {
 
 // Open Detail Modal with dual verification state
 function openDetailModal(reg) {
+  markLastViewed(reg.id);
   activeDetailItem.value = reg;
   detailRegistrationStatus.value = reg.registration_status || 'Menunggu Verifikasi';
   detailPaymentStatus.value = reg.payment_status || 'Menunggu Verifikasi';
@@ -475,10 +569,19 @@ onMounted(() => {
           <div class="card-header bg-white border-bottom py-3">
             <div class="row align-items-center g-2.5">
               <div class="col-12 col-lg-5">
-                <h5 class="card-title mb-0 fs-14 fw-bold text-dark d-flex align-items-center">
-                  <i class="ri-team-line text-primary me-1.5 fs-16"></i> Daftar Delegasi Kontingen Masuk
+                <h5 class="card-title mb-0 fs-14 fw-bold text-dark d-flex align-items-center gap-2 flex-wrap">
+                  <span class="d-inline-flex align-items-center">
+                    <i class="ri-team-line text-primary me-1.5 fs-16"></i> Daftar Delegasi Kontingen Masuk
+                  </span>
+                  <span
+                    v-if="hasSavedSession && (searchQuery || selectedStatus !== 'all' || selectedCompetition !== 'all' || lastViewedId)"
+                    class="badge bg-info-subtle text-info fs-10 fw-normal"
+                    v-tooltip="'Filter, halaman, & baris terakhir dilihat dipulihkan otomatis dari sesi'"
+                  >
+                    <i class="ri-history-line me-0.5"></i> Last View Aktif
+                  </span>
                 </h5>
-                <span class="text-muted fs-11">Menampilkan {{ filteredRegistrations.length }} dari {{ registrationsList.length }} data</span>
+                <span class="text-muted fs-11">Menampilkan {{ paginatedRegistrations.length }} dari {{ filteredRegistrations.length }} data (Total {{ registrationsList.length }})</span>
               </div>
 
               <!-- Filter Tabs & Inputs -->
@@ -496,12 +599,26 @@ onMounted(() => {
                   </div>
 
                   <!-- Competition Dropdown Filter -->
-                  <div class="flex-grow-1 flex-sm-grow-0" style="min-width: 0; min-width: min(220px, 100%);">
-                    <CustomSelect v-model="selectedCompetition" size="sm">
-                      <option value="all">Semua Cabang Lomba</option>
-                      <option v-for="c in competitionsList" :key="c.id" :value="c.id">{{ c.title }}</option>
-                    </CustomSelect>
+                  <div class="flex-grow-1 flex-sm-grow-0" style="min-width: min(230px, 100%);">
+                    <CustomSelect
+                      v-model="selectedCompetition"
+                      :options="competitionFilterOptions"
+                      size="sm"
+                      searchable
+                      search-placeholder="Cari cabang lomba..."
+                    />
                   </div>
+
+                  <button
+                    v-if="searchQuery || selectedStatus !== 'all' || selectedCompetition !== 'all' || lastViewedId"
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-1 flex-shrink-0"
+                    @click="resetAllFilters"
+                    v-tooltip="'Reset semua filter & hapus sesi tampilan terakhir'"
+                  >
+                    <i class="ri-refresh-line"></i>
+                    <span>Reset</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -569,14 +686,30 @@ onMounted(() => {
                       Tidak ada data pendaftaran yang sesuai dengan pencarian atau filter.
                     </td>
                   </tr>
-                  <tr v-for="(reg, idx) in filteredRegistrations" :key="reg.id">
-                    <td class="text-center text-muted fs-12">{{ idx + 1 }}</td>
+                  <tr
+                    v-for="(reg, idx) in paginatedRegistrations"
+                    :key="reg.id"
+                    :data-session-row-id="reg.id"
+                    :class="{ 'table-last-viewed': String(lastViewedId) === String(reg.id) }"
+                  >
+                    <td class="text-center text-muted fs-12">{{ rowNumber(idx) }}</td>
                     <td>
                       <span class="fw-bold font-mono text-primary fs-12">{{ reg.reg_code }}</span>
                       <small class="d-block text-muted fs-10">{{ formatDate(reg.created_at) }}</small>
+                      <span v-if="String(lastViewedId) === String(reg.id)" class="badge bg-primary-subtle text-primary fs-9 mt-0.5">
+                        Terakhir dilihat
+                      </span>
                     </td>
                     <td>
-                      <div class="fw-bold text-dark fs-13">{{ reg.school_name }}</div>
+                      <Link
+                        :href="getSchoolDetailUrl(reg.school_name)"
+                        @click="markLastViewed(reg.id)"
+                        class="fw-bold text-dark fs-13 text-decoration-none d-inline-flex align-items-center gap-1 school-link-hover"
+                        v-tooltip="`Buka halaman detail khusus kontingen ${reg.school_name}`"
+                      >
+                        <span>{{ reg.school_name }}</span>
+                        <i class="ri-arrow-right-up-line text-primary fs-13 opacity-75"></i>
+                      </Link>
                       <small class="text-muted fs-11 truncate d-block" style="max-width: 240px;">
                         <i class="ri-user-line me-1"></i>{{ reg.participants_names }}
                       </small>
@@ -689,7 +822,7 @@ onMounted(() => {
                           class="btn btn-sm"
                           :class="(reg.payment_status === 'Terverifikasi' && reg.registration_status === 'Terverifikasi') ? 'btn-outline-warning' : 'btn-outline-success'"
                           @click="toggleVerification(reg)"
-                          :title="(reg.payment_status === 'Terverifikasi' && reg.registration_status === 'Terverifikasi') ? 'Tarik Verifikasi' : 'Verifikasi Cepat Keduanya'"
+                          v-tooltip="(reg.payment_status === 'Terverifikasi' && reg.registration_status === 'Terverifikasi') ? 'Tarik Verifikasi' : 'Verifikasi Cepat Keduanya'"
                         >
                           <i :class="(reg.payment_status === 'Terverifikasi' && reg.registration_status === 'Terverifikasi') ? 'ri-close-line' : 'ri-check-line'"></i>
                         </button>
@@ -699,7 +832,7 @@ onMounted(() => {
                           type="button" 
                           class="btn btn-sm btn-outline-primary"
                           @click="openDetailModal(reg)"
-                          title="Aksi Cepat: Ringkasan & Verifikasi Modal"
+                          v-tooltip="'Aksi Cepat: Ringkasan & Verifikasi Modal'"
                         >
                           <i class="ri-eye-line"></i>
                         </button>
@@ -709,7 +842,7 @@ onMounted(() => {
                           type="button" 
                           class="btn btn-sm btn-outline-warning text-dark fw-bold"
                           @click="openSwitchCompModal(reg)"
-                          title="Ganti Cabang Perlombaan Pendaftar Ini"
+                          v-tooltip="'Ganti Cabang Perlombaan Pendaftar Ini'"
                         >
                           <i class="ri-exchange-line"></i>
                         </button>
@@ -719,7 +852,8 @@ onMounted(() => {
                           :href="'/admin/invoice/' + reg.id" 
                           target="_blank" 
                           class="btn btn-sm btn-outline-secondary"
-                          title="Cetak Nota Tagihan / Kwitansi Resmi (A4)"
+                          @click="markLastViewed(reg.id)"
+                          v-tooltip="'Cetak Nota Tagihan / Kwitansi Resmi (A4)'"
                         >
                           <i class="ri-file-paper-2-line"></i>
                         </a>
@@ -729,7 +863,8 @@ onMounted(() => {
                           :href="'/admin/pendaftar/' + reg.id + '/cetak-formulir'" 
                           target="_blank" 
                           class="btn btn-sm btn-outline-primary"
-                          title="Cetak Formulir Pendaftaran & Biodata Peserta (A4)"
+                          @click="markLastViewed(reg.id)"
+                          v-tooltip="'Cetak Formulir Pendaftaran & Biodata Peserta (A4)'"
                         >
                           <i class="ri-printer-line"></i>
                         </a>
@@ -738,7 +873,8 @@ onMounted(() => {
                         <a 
                           :href="'/admin/pendaftar/' + reg.id + '/download-formulir-pdf'" 
                           class="btn btn-sm btn-outline-danger"
-                          title="Download PDF Formulir Pendaftaran (A4 Murni)"
+                          @click="markLastViewed(reg.id)"
+                          v-tooltip="'Download PDF Formulir Pendaftaran (A4 Murni)'"
                         >
                           <i class="ri-file-pdf-2-line"></i>
                         </a>
@@ -746,8 +882,9 @@ onMounted(() => {
                         <!-- Halaman Penuh: Verifikasi Detail & Formulir Cabang -->
                         <Link 
                           :href="'/admin/pendaftar/' + reg.id" 
+                          @click="markLastViewed(reg.id)"
                           class="btn btn-sm btn-outline-info"
-                          title="Buka Halaman Khusus Verifikasi Mendetail & Output Form Builder"
+                          v-tooltip="'Buka Halaman Khusus Verifikasi Mendetail & Output Form Builder'"
                         >
                           <i class="ri-survey-line"></i>
                         </Link>
@@ -758,7 +895,7 @@ onMounted(() => {
                           type="button" 
                           class="btn btn-sm btn-outline-danger"
                           @click="deleteRegistration(reg)"
-                          title="Hapus Delegasi Pendaftar Ini (Super Admin)"
+                          v-tooltip="'Hapus Delegasi Pendaftar Ini (Super Admin)'"
                         >
                           <i class="ri-delete-bin-line"></i>
                         </button>
@@ -781,21 +918,22 @@ onMounted(() => {
             <!-- Mobile Registration Cards List -->
             <div v-else class="d-flex flex-column gap-2.5">
               <div 
-                v-for="(reg, idx) in filteredRegistrations" 
+                v-for="(reg, idx) in paginatedRegistrations" 
                 :key="reg.id"
                 class="card border rounded-3 shadow-none bg-white p-3 mb-0 transition-all"
+                :class="{ 'border-primary': String(lastViewedId) === String(reg.id) }"
               >
                 <!-- Top Row: #, Code, Date, Gate Masuk Badge -->
                 <div class="d-flex align-items-center justify-content-between pb-2 mb-2 border-bottom">
                   <div class="d-flex align-items-center gap-1.5 min-w-0">
-                    <span class="badge bg-light text-muted font-monospace fs-10 px-1.5 py-0.5">#{{ idx + 1 }}</span>
+                    <span class="badge bg-light text-muted font-monospace fs-10 px-1.5 py-0.5">#{{ rowNumber(idx) }}</span>
                     <span class="fw-bold font-mono text-primary fs-12 text-truncate">{{ reg.reg_code }}</span>
                     <small class="text-muted fs-10 text-nowrap">• {{ formatDate(reg.created_at) }}</small>
                   </div>
                   <span 
                     class="badge fs-10 px-2 py-0.5 rounded-pill flex-shrink-0"
                     :class="reg.checkin_status === 'checked_in' ? 'bg-info-subtle text-info' : 'bg-light text-muted border'"
-                    title="Status Gate Check-in Peserta"
+                    v-tooltip="'Status Gate Check-in Peserta'"
                   >
                     <i 
                       class="align-middle me-0.5"
@@ -807,9 +945,17 @@ onMounted(() => {
 
                 <!-- School Name -->
                 <div class="mb-2">
-                  <h6 class="fs-13 fw-bold text-dark mb-1 d-flex align-items-center gap-1.5">
-                    <i class="ri-community-line text-primary fs-15 flex-shrink-0"></i>
-                    <span class="text-truncate">{{ reg.school_name }}</span>
+                  <h6 class="fs-13 fw-bold text-dark mb-1">
+                    <Link
+                      :href="getSchoolDetailUrl(reg.school_name)"
+                      @click="markLastViewed(reg.id)"
+                      class="d-inline-flex align-items-center gap-1.5 text-dark text-decoration-none school-link-hover"
+                      v-tooltip="`Buka halaman detail kontingen ${reg.school_name}`"
+                    >
+                      <i class="ri-community-line text-primary fs-15 flex-shrink-0"></i>
+                      <span class="text-truncate">{{ reg.school_name }}</span>
+                      <i class="ri-arrow-right-up-line text-primary fs-12"></i>
+                    </Link>
                   </h6>
                   <div class="d-flex align-items-center gap-1.5 flex-wrap fs-11">
                     <span class="badge bg-primary-subtle text-primary fw-semibold">
@@ -986,8 +1132,9 @@ onMounted(() => {
                   <!-- Halaman Penuh: Verifikasi Detail & Formulir Cabang -->
                   <Link 
                     :href="'/admin/pendaftar/' + reg.id" 
+                    @click="markLastViewed(reg.id)"
                     class="btn btn-xs btn-outline-info px-2.5 py-1.5 rounded-2 flex-shrink-0"
-                    title="Buka Halaman Khusus Verifikasi Mendetail & Output Form Builder"
+                    v-tooltip="'Buka Halaman Khusus Verifikasi Mendetail & Output Form Builder'"
                   >
                     <i class="ri-survey-line fs-14"></i>
                   </Link>
@@ -998,11 +1145,66 @@ onMounted(() => {
                     type="button" 
                     class="btn btn-xs btn-outline-danger px-2.5 py-1.5 rounded-2 flex-shrink-0"
                     @click="deleteRegistration(reg)"
-                    title="Hapus Delegasi Ini"
+                    v-tooltip="'Hapus Delegasi Ini'"
                   >
                     <i class="ri-delete-bin-line fs-14"></i>
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card Footer: Pagination & Per-Page Session Control -->
+          <div class="card-footer bg-white border-top py-3">
+            <div class="d-flex flex-column flex-sm-row align-items-center justify-content-between gap-3">
+              <div class="d-flex align-items-center gap-3 flex-wrap">
+                <span class="text-muted fs-12">
+                  Menampilkan
+                  <strong class="text-dark">
+                    {{ filteredRegistrations.length > 0 ? (perPage === 'all' ? 1 : (safeCurrentPage - 1) * Number(perPage) + 1) : 0 }}
+                  </strong>
+                  -
+                  <strong class="text-dark">
+                    {{ perPage === 'all' ? filteredRegistrations.length : Math.min(safeCurrentPage * Number(perPage), filteredRegistrations.length) }}
+                  </strong>
+                  dari
+                  <strong class="text-dark">{{ filteredRegistrations.length }}</strong> delegasi
+                </span>
+
+                <div class="d-flex align-items-center gap-1.5">
+                  <span class="text-muted fs-11">Baris:</span>
+                  <div style="width: 120px;">
+                    <CustomSelect
+                      v-model="perPage"
+                      :options="perPageOptions"
+                      size="xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="totalPages > 1" class="d-flex align-items-center gap-1">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-secondary"
+                  :disabled="safeCurrentPage === 1"
+                  @click="goToPage(safeCurrentPage - 1)"
+                  v-tooltip="'Halaman Sebelumnya'"
+                >
+                  <i class="ri-arrow-left-s-line"></i>
+                </button>
+                <span class="px-2 fs-12 text-muted font-monospace">
+                  {{ safeCurrentPage }} / {{ totalPages }}
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-secondary"
+                  :disabled="safeCurrentPage === totalPages"
+                  @click="goToPage(safeCurrentPage + 1)"
+                  v-tooltip="'Halaman Berikutnya'"
+                >
+                  <i class="ri-arrow-right-s-line"></i>
+                </button>
               </div>
             </div>
           </div>
@@ -1051,7 +1253,17 @@ onMounted(() => {
 
                 <div class="mb-3">
                   <label class="form-label text-muted fs-11 text-uppercase mb-0">Nama Lembaga / Sekolah</label>
-                  <p class="fw-bold fs-14 text-dark mb-0">{{ activeDetailItem.school_name }}</p>
+                  <div>
+                    <Link
+                      :href="getSchoolDetailUrl(activeDetailItem.school_name)"
+                      @click="markLastViewed(activeDetailItem.id)"
+                      class="fw-bold fs-14 text-primary text-decoration-none d-inline-flex align-items-center gap-1"
+                      v-tooltip="'Buka halaman khusus detail kontingen sekolah ini'"
+                    >
+                      <span>{{ activeDetailItem.school_name }}</span>
+                      <i class="ri-external-link-line fs-13"></i>
+                    </Link>
+                  </div>
                 </div>
 
                 <div class="mb-3">
@@ -1518,3 +1730,13 @@ onMounted(() => {
     />
   </VelzonLayout>
 </template>
+
+<style scoped>
+.school-link-hover {
+  transition: color 0.15s ease;
+}
+.school-link-hover:hover {
+  color: #2563eb !important;
+  text-decoration: underline !important;
+}
+</style>

@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { getWaChatUrl } from '@/Utils/whatsapp';
@@ -15,16 +16,50 @@ const props = defineProps({
 
 const { success, error } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
+const { hasSavedSession, restoreState, bindWatchers, resetSession } = useTableSession('registrant-accounts');
 
 // -----------------------------------------------------------------------------
-// FILTER & PENCARIAN STATE
+// FILTER & PENCARIAN STATE (SESSION LAST VIEW)
 // -----------------------------------------------------------------------------
-const searchInput = ref(props.filters.search || '');
-const roleFilter = ref(props.filters.role || 'all');
-const statusFilter = ref(props.filters.status || 'all');
-const loginMethodFilter = ref(props.filters.login_method || 'all');
-const districtFilter = ref(props.filters.district || 'all');
-const perPage = ref(props.filters.per_page || 15);
+const restored = restoreState({
+  search: '',
+  role: 'all',
+  status: 'all',
+  login_method: 'all',
+  district: 'all',
+  per_page: 15,
+}, props.filters);
+
+const searchInput = ref(restored.search || '');
+const roleFilter = ref(restored.role || 'all');
+const statusFilter = ref(restored.status || 'all');
+const loginMethodFilter = ref(restored.login_method || 'all');
+const districtFilter = ref(restored.district || 'all');
+const perPage = ref(Number(restored.per_page) || 15);
+
+bindWatchers({
+  search: searchInput,
+  role: roleFilter,
+  status: statusFilter,
+  login_method: loginMethodFilter,
+  district: districtFilter,
+  per_page: perPage,
+});
+
+onMounted(() => {
+  if (typeof window !== 'undefined' && window.location.search === '' && hasSavedSession.value) {
+    if (
+      searchInput.value ||
+      roleFilter.value !== 'all' ||
+      statusFilter.value !== 'all' ||
+      loginMethodFilter.value !== 'all' ||
+      districtFilter.value !== 'all' ||
+      perPage.value !== 15
+    ) {
+      applyFilters();
+    }
+  }
+});
 
 const roleFilterOptions = [
   { value: 'all', label: 'Semua Peran Akun' },
@@ -90,6 +125,7 @@ function resetFilters() {
   loginMethodFilter.value = 'all';
   districtFilter.value = 'all';
   perPage.value = 15;
+  resetSession();
   router.get('/admin/akun-pendaftar', {}, {
     preserveState: true,
     preserveScroll: true,

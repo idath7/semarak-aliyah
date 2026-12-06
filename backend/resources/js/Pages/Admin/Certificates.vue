@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 
 const props = defineProps({
@@ -60,9 +61,19 @@ const props = defineProps({
 });
 
 const toast = useToast();
+const { restoreState: restoreCertSession, bindWatchers: bindCertWatchers, resetSession: resetCertSession } = useTableSession('certificates');
+const certRestored = restoreCertSession({
+  activeTab: 'list',
+  search: '',
+  competition: 'all',
+  target: 'all',
+  rank: 'all',
+  perPage: 25,
+  page: 1,
+});
 
 // Tab Switcher: 'list' | 'settings'
-const activeTab = ref('list');
+const activeTab = ref(certRestored.activeTab || 'list');
 
 // Template Aktif yang Sedang Dikustomisasi: 'juara' | 'peserta' | 'pendamping'
 const currentEditingTemplate = ref('juara');
@@ -363,12 +374,22 @@ function saveCertificateSettings() {
 }
 
 // Filters & State for Certificate List
-const searchQuery = ref('');
-const selectedCompetition = ref('all');
-const selectedTarget = ref('all');
-const selectedRankFilter = ref('all');
-const currentPage = ref(1);
-const perPage = ref(25);
+const searchQuery = ref(certRestored.search || '');
+const selectedCompetition = ref(certRestored.competition || 'all');
+const selectedTarget = ref(certRestored.target || 'all');
+const selectedRankFilter = ref(certRestored.rank || 'all');
+const currentPage = ref(Number(certRestored.page) || 1);
+const perPage = ref(Number(certRestored.perPage) || 25);
+
+bindCertWatchers({
+  activeTab,
+  search: searchQuery,
+  competition: selectedCompetition,
+  target: selectedTarget,
+  rank: selectedRankFilter,
+  perPage,
+  page: currentPage,
+});
 
 // State Predikat Tiap Baris (dinamis diubah langsung oleh admin sebelum mencetak)
 const rowRanks = ref({});
@@ -491,6 +512,8 @@ function resetFilters() {
   selectedTarget.value = 'all';
   selectedRankFilter.value = 'all';
   currentPage.value = 1;
+  perPage.value = 25;
+  resetCertSession();
   toast.info('Filter berhasil direset.');
 }
 

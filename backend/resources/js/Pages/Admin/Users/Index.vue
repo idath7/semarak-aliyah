@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { Head, router, Link } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { getWaChatUrl } from '@/Utils/whatsapp';
@@ -19,14 +20,37 @@ const props = defineProps({
 
 const { success, error } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
+const { hasSavedSession, restoreState, bindWatchers, resetSession } = useTableSession('users');
 
 // -----------------------------------------------------------------------------
-// FILTER & SEARCH STATE
+// FILTER & SEARCH STATE (SESSION LAST VIEW)
 // -----------------------------------------------------------------------------
-const searchInput = ref(props.filters.search || '');
-const roleFilter = ref(props.filters.role || '');
-const divisionFilter = ref(props.filters.division || '');
-const statusFilter = ref(props.filters.status || '');
+const restored = restoreState({
+  search: '',
+  role: '',
+  division: '',
+  status: '',
+}, props.filters);
+
+const searchInput = ref(restored.search || '');
+const roleFilter = ref(restored.role || '');
+const divisionFilter = ref(restored.division || '');
+const statusFilter = ref(restored.status || '');
+
+bindWatchers({
+  search: searchInput,
+  role: roleFilter,
+  division: divisionFilter,
+  status: statusFilter,
+});
+
+onMounted(() => {
+  if (typeof window !== 'undefined' && window.location.search === '' && hasSavedSession.value) {
+    if (searchInput.value || roleFilter.value || divisionFilter.value || statusFilter.value) {
+      applyFilters();
+    }
+  }
+});
 
 function applyFilters() {
   router.get('/admin/pengguna', {
@@ -45,6 +69,7 @@ function resetFilters() {
   roleFilter.value = '';
   divisionFilter.value = '';
   statusFilter.value = '';
+  resetSession();
   router.get('/admin/pengguna', {}, {
     preserveState: true,
     preserveScroll: true,

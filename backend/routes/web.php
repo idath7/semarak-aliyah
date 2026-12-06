@@ -99,6 +99,7 @@ Route::middleware(['auth:web', 'admin'])->prefix('admin')->name('admin.')->group
     Route::get('/buat-password', [AuthController::class, 'showFirstTimePassword'])->name('password.first');
     Route::post('/buat-password', [AuthController::class, 'storeFirstTimePassword'])->name('password.first.store');
     Route::get('/pendaftar', [AdminPanelController::class, 'pendaftar'])->name('pendaftar');
+    Route::get('/pendaftar/sekolah', [AdminPanelController::class, 'schoolContingentDetail'])->name('pendaftar.school-detail');
     Route::post('/pendaftar/manual-store', [AdminPanelController::class, 'storeManualRegistration'])->name('pendaftar.manual-store');
     Route::post('/pendaftar/merge-schools', [AdminPanelController::class, 'mergeSchools'])->name('pendaftar.merge-schools');
     Route::get('/sekolah-terdaftar', [AdminPanelController::class, 'registeredSchoolsIndex'])->name('sekolah-terdaftar.index');
@@ -128,6 +129,13 @@ Route::middleware(['auth:web', 'admin'])->prefix('admin')->name('admin.')->group
     Route::get('/sertifikat/cetak-massal', [AdminPanelController::class, 'printCertificatesBatch'])->name('certificates.batch');
     Route::get('/sertifikat/cetak/{id}', [\App\Http\Controllers\Admin\PrintStudioController::class, 'printCertificate'])->name('certificates.print');
     Route::get('/pendaftar/{id}', [AdminPanelController::class, 'pendaftarDetail'])->name('pendaftar.detail');
+    Route::middleware(['throttle:60,1'])->group(function () {
+        Route::get('/pendaftar/{id}/peserta/{studentIndex}/download-foto', [AdminPanelController::class, 'downloadParticipantPhoto'])
+            ->whereNumber('studentIndex')
+            ->name('pendaftar.participant.download-photo');
+        Route::get('/pendaftar/{id}/download-media', [AdminPanelController::class, 'downloadRegistrationMedia'])
+            ->name('pendaftar.download-media');
+    });
     Route::get('/pendaftar/{id}/cetak-formulir', [AdminPanelController::class, 'printRegistrationForm'])->name('pendaftar.print-form');
     Route::get('/pendaftar/{id}/download-formulir-pdf', [AdminPanelController::class, 'downloadRegistrationFormPdf'])->name('pendaftar.download-form-pdf');
     Route::delete('/pendaftar/{id}', [AdminPanelController::class, 'destroyRegistration'])->name('pendaftar.destroy');

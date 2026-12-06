@@ -1,8 +1,9 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import IndoDatePicker from '@/Components/IndoDatePicker.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { usePermission } from '@/Composables/usePermission';
@@ -25,13 +26,39 @@ const toast = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
 
 // -----------------------------------------------------------------------------
-// FILTER & SEARCH STATE
+// FILTER, VIEW MODE & SESSION LAST VIEW STATE
 // -----------------------------------------------------------------------------
-const searchQuery = ref(props.filters.search || '');
-const packageFilter = ref(props.filters.package || 'all');
-const paymentStatusFilter = ref(props.filters.payment_status || 'all');
-const competitionFilter = ref(props.filters.competition_id || 'all');
-const viewMode = ref('card'); // 'card' | 'table'
+const { lastViewedId, hasSavedSession, restoreState, bindWatchers, markLastViewed, resetSession } = useTableSession('registered-schools');
+
+const restored = restoreState({
+  search: '',
+  package: 'all',
+  payment_status: 'all',
+  competition_id: 'all',
+  viewMode: 'card',
+}, props.filters);
+
+const searchQuery = ref(restored.search || '');
+const packageFilter = ref(restored.package || 'all');
+const paymentStatusFilter = ref(restored.payment_status || 'all');
+const competitionFilter = ref(restored.competition_id || 'all');
+const viewMode = ref(restored.viewMode || 'card'); // 'card' | 'table'
+
+bindWatchers({
+  search: searchQuery,
+  package: packageFilter,
+  payment_status: paymentStatusFilter,
+  competition_id: competitionFilter,
+  viewMode,
+});
+
+onMounted(() => {
+  if (typeof window !== 'undefined' && window.location.search === '' && hasSavedSession.value) {
+    if (searchQuery.value || packageFilter.value !== 'all' || paymentStatusFilter.value !== 'all' || competitionFilter.value !== 'all') {
+      applyFilters();
+    }
+  }
+});
 
 // Options for CustomSelect filters
 const packageFilterOptions = [
@@ -73,6 +100,8 @@ function resetFilters() {
   packageFilter.value = 'all';
   paymentStatusFilter.value = 'all';
   competitionFilter.value = 'all';
+  viewMode.value = 'card';
+  resetSession();
   router.get('/admin/sekolah-terdaftar');
 }
 
@@ -1757,8 +1786,16 @@ function printReport() {
                     Paket Satuan
                   </span>
                 </div>
-                <h5 class="fw-bold text-dark mb-1 text-truncate-2" :title="school.school_name">
-                  {{ school.school_name }}
+                <h5 class="fw-bold text-dark mb-1 text-truncate-2">
+                  <Link
+                    :href="`/admin/pendaftar/sekolah?school=${encodeURIComponent(school.school_name || '')}`"
+                    @click="markLastViewed(school.school_name)"
+                    class="text-dark text-decoration-none d-inline-flex align-items-center gap-1"
+                    v-tooltip="`Buka halaman detail khusus kontingen ${school.school_name}`"
+                  >
+                    <span>{{ school.school_name }}</span>
+                    <i class="ri-arrow-right-up-line text-primary fs-14"></i>
+                  </Link>
                 </h5>
                 <div class="d-flex align-items-center gap-2 fs-11 text-muted">
                   <span v-if="school.npsn && school.npsn !== '-'">NPSN: {{ school.npsn }}</span>
@@ -1926,10 +1963,23 @@ function printReport() {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(school, index) in schools" :key="index">
+                <tr
+                  v-for="(school, index) in schools"
+                  :key="index"
+                  :data-session-row-id="school.school_name"
+                  :class="{ 'table-last-viewed': String(lastViewedId) === String(school.school_name) }"
+                >
                   <td class="text-center fw-bold text-muted">{{ index + 1 }}</td>
                   <td>
-                    <div class="fw-bold text-dark fs-13">{{ school.school_name }}</div>
+                    <Link
+                      :href="`/admin/pendaftar/sekolah?school=${encodeURIComponent(school.school_name || '')}`"
+                      @click="markLastViewed(school.school_name)"
+                      class="fw-bold text-dark fs-13 text-decoration-none d-inline-flex align-items-center gap-1"
+                      v-tooltip="`Buka halaman detail khusus kontingen ${school.school_name}`"
+                    >
+                      <span>{{ school.school_name }}</span>
+                      <i class="ri-arrow-right-up-line text-primary fs-13"></i>
+                    </Link>
                     <div class="d-flex align-items-center gap-1.5 text-muted fs-11 mt-0.5">
                       <span class="badge bg-light text-muted border fs-10">{{ school.jenjang || 'SMP/MTs' }}</span>
                       <span v-if="school.kecamatan && school.kecamatan !== '-'">Kec. {{ school.kecamatan }}</span>

@@ -71,15 +71,25 @@ class RegistrantAccountController extends Controller
 
         $registrants = $query->paginate($perPage)->withQueryString();
 
-        // 6. Ringkasan Statistik (Metrics)
+        // 6. Ringkasan Statistik (Consolidated into 1 aggregate SQL query + 1 exists query)
+        $agg = Registrant::toBase()->selectRaw("
+            COUNT(*) as total_accounts,
+            SUM(CASE WHEN is_active = true THEN 1 ELSE 0 END) as active_accounts,
+            SUM(CASE WHEN is_active = false THEN 1 ELSE 0 END) as inactive_accounts,
+            SUM(CASE WHEN registrant_role = 'Pendamping' THEN 1 ELSE 0 END) as role_pendamping_count,
+            SUM(CASE WHEN registrant_role = 'Koordinator' THEN 1 ELSE 0 END) as role_koordinator_count,
+            SUM(CASE WHEN registrant_role = 'Siswa Peserta' THEN 1 ELSE 0 END) as role_siswa_count,
+            SUM(CASE WHEN google_id IS NOT NULL THEN 1 ELSE 0 END) as google_accounts_count
+        ")->first();
+
         $metrics = [
-            'total_accounts' => Registrant::count(),
-            'active_accounts' => Registrant::where('is_active', true)->count(),
-            'inactive_accounts' => Registrant::where('is_active', false)->count(),
-            'role_pendamping_count' => Registrant::where('registrant_role', 'Pendamping')->count(),
-            'role_koordinator_count' => Registrant::where('registrant_role', 'Koordinator')->count(),
-            'role_siswa_count' => Registrant::where('registrant_role', 'Siswa Peserta')->count(),
-            'google_accounts_count' => Registrant::whereNotNull('google_id')->count(),
+            'total_accounts' => (int)($agg->total_accounts ?? 0),
+            'active_accounts' => (int)($agg->active_accounts ?? 0),
+            'inactive_accounts' => (int)($agg->inactive_accounts ?? 0),
+            'role_pendamping_count' => (int)($agg->role_pendamping_count ?? 0),
+            'role_koordinator_count' => (int)($agg->role_koordinator_count ?? 0),
+            'role_siswa_count' => (int)($agg->role_siswa_count ?? 0),
+            'google_accounts_count' => (int)($agg->google_accounts_count ?? 0),
             'with_registrations_count' => Registrant::has('registrations')->count(),
         ];
 

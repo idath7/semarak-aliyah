@@ -4,6 +4,7 @@ import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import IndoDatePicker from '@/Components/IndoDatePicker.vue';
 import IndoTimePicker from '@/Components/IndoTimePicker.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { getWaChatUrl } from '@/Utils/whatsapp';
@@ -18,9 +19,21 @@ const props = defineProps({
 
 const toast = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
-const searchQuery = ref(props.filters.search || '');
-const selectedCategory = ref(props.filters.category || 'all');
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('competitions');
+
+const restored = restoreState({
+  search: '',
+  category: 'all',
+}, props.filters);
+
+const searchQuery = ref(restored.search || '');
+const selectedCategory = ref(restored.category || 'all');
 const competitionsList = ref([...props.competitions]);
+
+bindWatchers({
+  search: searchQuery,
+  category: selectedCategory,
+});
 
 // Watch for prop changes so edits and creates update immediately
 watch(() => props.competitions, (newVal) => {

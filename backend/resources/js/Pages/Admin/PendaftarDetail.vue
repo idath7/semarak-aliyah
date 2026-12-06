@@ -7,6 +7,7 @@ import IndoDatePicker from '@/Components/IndoDatePicker.vue';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { usePermission } from '@/Composables/usePermission';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   registration: {
@@ -44,6 +45,10 @@ const props = defineProps({
   detailedParticipants: {
     type: Array,
     default: () => [],
+  },
+  mediaHashMap: {
+    type: Object,
+    default: () => ({}),
   },
 });
 
@@ -84,21 +89,48 @@ const verifyForm = useForm({
 
 const isSubmitting = ref(false);
 const isSendingWa = ref(false);
-const activeTab = ref('formulir'); // 'formulir' | 'berkas' | 'allin' | 'operasional'
 
-// Modal Lightbox Preview Gambar
+const { restoreState: restoreDetailSession, bindWatchers: bindDetailWatchers } = useTableSession('pendaftar-detail');
+const detailSession = restoreDetailSession({
+  activeTab: 'formulir',
+  participantViewMode: 'table',
+});
+
+const activeTab = ref(detailSession.activeTab || 'formulir'); // 'formulir' | 'berkas' | 'allin' | 'operasional'
+
+// Modal Lightbox Preview Gambar + Unduh Original
 const previewImageModal = ref({
   isOpen: false,
   title: '',
   url: '',
+  downloadUrl: null,
 });
 
-function openImagePreview(url, title = 'Pratinjau Berkas') {
+function resolveOriginalDownloadUrl(url, title = 'Media_Original', explicitUrl = null) {
+  if (explicitUrl) return explicitUrl;
+  if (!url) return null;
+  const hash = props.mediaHashMap?.[url];
+  if (hash) {
+    const cleanLabel = String(title || 'Media_Original').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    return `/admin/pendaftar/${props.registration.id}/download-media?hash=${encodeURIComponent(hash)}&label=${encodeURIComponent(cleanLabel)}`;
+  }
+  return null;
+}
+
+function getParticipantPhotoDownloadUrl(studentNo, type = 'formal', index = 0) {
+  if (!studentNo) return null;
+  const params = new URLSearchParams({ type });
+  if (type === 'freestyle' && index > 0) params.set('index', String(index));
+  return `/admin/pendaftar/${props.registration.id}/peserta/${studentNo}/download-foto?${params.toString()}`;
+}
+
+function openImagePreview(url, title = 'Pratinjau Berkas', explicitDownloadUrl = null) {
   if (!url) return;
   previewImageModal.value = {
     isOpen: true,
     title,
     url,
+    downloadUrl: resolveOriginalDownloadUrl(url, title, explicitDownloadUrl),
   };
 }
 
@@ -406,7 +438,12 @@ const customValues = computed(() => {
 });
 
 // Mode tampilan data peserta: 'table' (Tabel Resmi) | 'cards' (Kartu Grid)
-const participantViewMode = ref('table');
+const participantViewMode = ref(detailSession.participantViewMode || 'table');
+
+bindDetailWatchers({
+  activeTab,
+  participantViewMode,
+});
 
 // Field-field identitas siswa jika dibuat secara individual di form builder
 const STUDENT_IDENTITY_FIELDS = [
@@ -440,6 +477,9 @@ const participantsTableData = computed(() => {
       custom_id: m.custom_id || null,
       photo: m.photo ? getFileUrl(m.photo) : null,
       photo_freestyle: m.photo_freestyle ? getFileUrl(m.photo_freestyle) : null,
+      photo_freestyle_list: Array.isArray(m.photo_freestyle_list)
+        ? m.photo_freestyle_list.map(u => getFileUrl(u)).filter(Boolean)
+        : (m.photo_freestyle ? [getFileUrl(m.photo_freestyle)] : []),
       custom_columns: m.custom_columns || {},
       source: m.source || 'Data Delegasi',
     }));
@@ -927,9 +967,14 @@ function sendOfficialNotification(templateKey) {
                 </div>
                 <div class="min-w-0">
                   <div class="text-muted fs-11 text-uppercase fw-bold" style="letter-spacing: 0.5px;">Asal Lembaga / Kontingen</div>
-                  <h6 class="fs-15 fw-bold text-dark text-truncate mb-0" :title="registration.school_name">
-                    {{ registration.school_name }}
-                  </h6>
+                  <Link
+                    :href="`/admin/pendaftar/sekolah?school=${encodeURIComponent(registration.school_name || '')}`"
+                    class="fs-15 fw-bold text-dark text-truncate mb-0 d-inline-flex align-items-center gap-1 text-decoration-none"
+                    v-tooltip="`Buka halaman detail khusus kontingen ${registration.school_name}`"
+                  >
+                    <span class="text-truncate">{{ registration.school_name }}</span>
+                    <i class="ri-arrow-right-up-line text-primary fs-14 flex-shrink-0"></i>
+                  </Link>
                   <div class="d-flex align-items-center gap-2 mt-1 fs-11 text-muted">
                     <span v-if="customValues.school_npsn || customValues.npsn" class="badge bg-secondary-subtle text-secondary font-monospace fs-10">
                       NPSN: {{ customValues.school_npsn || customValues.npsn }}
@@ -1212,12 +1257,14 @@ function sendOfficialNotification(templateKey) {
                                 v-if="p.photo || p.photo_freestyle"
                                 class="rounded-3 border overflow-hidden cursor-pointer position-relative d-inline-block shadow-sm"
                                 style="width: 42px; height: 52px; background: #f1f5f9;"
-                                @click="openImagePreview(p.photo || p.photo_freestyle, `Foto Siswa: ${p.name}`)"
-                                title="Klik untuk memperbesar foto siswa"
+                                @click="openImagePreview(p.photo || p.photo_freestyle, `Foto Siswa: ${p.name}`, getParticipantPhotoDownloadUrl(p.no, p.photo ? 'formal' : 'freestyle'))"
+                                v-tooltip="'Klik untuk memperbesar & mengunduh foto original siswa'"
                               >
                                 <img 
                                   :src="p.photo || p.photo_freestyle" 
                                   alt="Foto"
+                                  loading="lazy"
+                                  decoding="async"
                                   class="w-100 h-100 object-fit-cover"
                                 />
                               </div>
@@ -1327,13 +1374,13 @@ function sendOfficialNotification(templateKey) {
 
                             <!-- Aksi -->
                             <td class="text-center">
-                              <div class="d-flex align-items-center justify-content-center gap-1">
+                              <div class="d-flex align-items-center justify-content-center gap-1 flex-wrap">
                                 <!-- Edit Siswa -->
                                 <button 
                                   type="button" 
                                   class="btn btn-xs btn-outline-warning text-dark fw-bold"
                                   @click="openEditStudent(p, p.no - 1)"
-                                  title="Edit Biodata Siswa Ini"
+                                  v-tooltip="'Edit Biodata Siswa Ini'"
                                 >
                                   <i class="ri-edit-line"></i>
                                 </button>
@@ -1341,16 +1388,35 @@ function sendOfficialNotification(templateKey) {
                                   v-if="p.photo || p.photo_freestyle"
                                   type="button" 
                                   class="btn btn-xs btn-outline-primary"
-                                  @click="openImagePreview(p.photo || p.photo_freestyle, `Pas Foto: ${p.name}`)"
-                                  title="Lihat Foto Peserta"
+                                  @click="openImagePreview(p.photo || p.photo_freestyle, `Pas Foto: ${p.name}`, getParticipantPhotoDownloadUrl(p.no, p.photo ? 'formal' : 'freestyle'))"
+                                  v-tooltip="'Lihat Foto Penuh & Unduh'"
                                 >
                                   <i class="ri-eye-line"></i>
                                 </button>
+                                <!-- Unduh Pas Foto Original -->
+                                <a
+                                  v-if="p.photo"
+                                  :href="getParticipantPhotoDownloadUrl(p.no, 'formal')"
+                                  class="btn btn-xs btn-success"
+                                  v-tooltip="'Unduh Pas Foto Original (Resolusi Asli)'"
+                                >
+                                  <i class="ri-download-2-line"></i>
+                                </a>
+                                <!-- Unduh Foto Bebas Original (bila ada) -->
+                                <a
+                                  v-for="(fsUrl, fsIdx) in (p.photo_freestyle_list || [])"
+                                  :key="fsIdx"
+                                  :href="getParticipantPhotoDownloadUrl(p.no, 'freestyle', fsIdx)"
+                                  class="btn btn-xs btn-outline-success"
+                                  v-tooltip="`Unduh Foto Gaya Bebas Original #${fsIdx + 1}`"
+                                >
+                                  <i class="ri-image-download-line"></i>
+                                </a>
                                 <button 
                                   type="button" 
                                   class="btn btn-xs btn-outline-secondary"
                                   @click="copyText(`${p.name} - NISN: ${p.nisn} - Kelas: ${p.grade}`, 'Data Siswa')"
-                                  title="Salin Data Siswa Ini"
+                                  v-tooltip="'Salin Data Siswa Ini'"
                                 >
                                   <i class="ri-file-copy-line"></i>
                                 </button>
@@ -1381,9 +1447,10 @@ function sendOfficialNotification(templateKey) {
                                     v-if="member.photo || member.photo_freestyle"
                                     class="rounded-3 border overflow-hidden cursor-pointer"
                                     style="width: 58px; height: 72px; background: #e2e8f0;"
-                                    @click="openImagePreview(member.photo || member.photo_freestyle, `Foto: ${member.name}`)"
+                                    @click="openImagePreview(member.photo || member.photo_freestyle, `Foto: ${member.name}`, getParticipantPhotoDownloadUrl(member.no, member.photo ? 'formal' : 'freestyle'))"
+                                    v-tooltip="'Klik untuk pratinjau & unduh foto original'"
                                   >
-                                    <img :src="member.photo || member.photo_freestyle" alt="Foto Siswa" class="w-100 h-100 object-fit-cover" />
+                                    <img :src="member.photo || member.photo_freestyle" alt="Foto Siswa" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover" />
                                   </div>
                                   <div v-else class="rounded-3 bg-white border text-muted d-flex flex-column align-items-center justify-content-center" style="width: 58px; height: 72px;">
                                     <i class="ri-user-line fs-24 opacity-50"></i>
@@ -1401,14 +1468,24 @@ function sendOfficialNotification(templateKey) {
                                       <span v-if="member.is_captain" class="badge bg-warning text-dark fs-10 fw-bold"><i class="ri-shield-user-fill"></i> Kapten</span>
                                       <span v-if="member.custom_id" class="badge bg-light text-muted border fs-10 font-monospace">ID: {{ member.custom_id }}</span>
                                     </div>
-                                    <button 
-                                      type="button" 
-                                      class="btn btn-xs btn-outline-warning text-dark p-1 fs-11 flex-shrink-0"
-                                      @click="openEditStudent(member, member.no - 1)"
-                                      title="Edit Biodata Siswa Ini"
-                                    >
-                                      <i class="ri-edit-line"></i>
-                                    </button>
+                                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                      <a
+                                        v-if="member.photo"
+                                        :href="getParticipantPhotoDownloadUrl(member.no, 'formal')"
+                                        class="btn btn-xs btn-success p-1 fs-11"
+                                        v-tooltip="'Unduh Pas Foto Original'"
+                                      >
+                                        <i class="ri-download-2-line"></i>
+                                      </a>
+                                      <button 
+                                        type="button" 
+                                        class="btn btn-xs btn-outline-warning text-dark p-1 fs-11"
+                                        @click="openEditStudent(member, member.no - 1)"
+                                        v-tooltip="'Edit Biodata Siswa Ini'"
+                                      >
+                                        <i class="ri-edit-line"></i>
+                                      </button>
+                                    </div>
                                   </div>
                                   <div class="fs-11 text-muted d-flex flex-column gap-0.5">
                                     <div v-if="member.nisn && member.nisn !== '-'"><span class="fw-semibold text-dark font-monospace">NISN:</span> {{ member.nisn }}</div>
@@ -2052,12 +2129,20 @@ function sendOfficialNotification(templateKey) {
               style="max-height: 75vh; object-fit: contain;"
             />
           </div>
-          <div class="modal-footer border-secondary p-2.5 d-flex justify-content-between">
-            <span class="fs-11 text-muted text-truncate font-monospace" style="max-width: 320px;">
+          <div class="modal-footer border-secondary p-2.5 d-flex justify-content-between flex-wrap gap-2">
+            <span class="fs-11 text-white-50 text-truncate font-monospace" style="max-width: 280px;">
               {{ previewImageModal.url }}
             </span>
             <div class="d-flex gap-2">
-              <a :href="previewImageModal.url" target="_blank" class="btn btn-sm btn-primary">
+              <a
+                v-if="previewImageModal.downloadUrl"
+                :href="previewImageModal.downloadUrl"
+                class="btn btn-sm btn-success d-inline-flex align-items-center gap-1"
+                v-tooltip="'Unduh file foto original tanpa kompresi'"
+              >
+                <i class="ri-download-2-line"></i> Unduh Foto Original
+              </a>
+              <a :href="previewImageModal.url" target="_blank" class="btn btn-sm btn-primary" v-tooltip="'Buka file di tab baru'">
                 <i class="ri-external-link-line me-1"></i> Buka Asli
               </a>
               <button type="button" class="btn btn-sm btn-secondary" @click="closeImagePreview">

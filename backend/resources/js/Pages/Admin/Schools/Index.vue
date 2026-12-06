@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { Head, router, Link } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { getWaChatUrl } from '@/Utils/whatsapp';
@@ -16,6 +17,7 @@ const props = defineProps({
 
 const { success, error } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
+const { hasSavedSession, restoreState, bindWatchers, resetSession } = useTableSession('master-schools');
 
 function isRegistered(name) {
   if (!name || !props.registered_schools || props.registered_schools.length === 0) return false;
@@ -27,12 +29,34 @@ function isRegistered(name) {
 }
 
 // -----------------------------------------------------------------------------
-// FILTER & SEARCH STATE
+// FILTER & SEARCH STATE (SESSION LAST VIEW)
 // -----------------------------------------------------------------------------
-const searchInput = ref(props.filters.search || '');
-const jenjangFilter = ref(props.filters.jenjang || '');
-const statusFilter = ref(props.filters.status || '');
-const kecamatanFilter = ref(props.filters.kecamatan || '');
+const restored = restoreState({
+  search: '',
+  jenjang: '',
+  status: '',
+  kecamatan: '',
+}, props.filters);
+
+const searchInput = ref(restored.search || '');
+const jenjangFilter = ref(restored.jenjang || '');
+const statusFilter = ref(restored.status || '');
+const kecamatanFilter = ref(restored.kecamatan || '');
+
+bindWatchers({
+  search: searchInput,
+  jenjang: jenjangFilter,
+  status: statusFilter,
+  kecamatan: kecamatanFilter,
+});
+
+onMounted(() => {
+  if (typeof window !== 'undefined' && window.location.search === '' && hasSavedSession.value) {
+    if (searchInput.value || jenjangFilter.value || statusFilter.value || kecamatanFilter.value) {
+      applyFilters();
+    }
+  }
+});
 
 function applyFilters() {
   router.get('/admin/sekolah', {
@@ -51,6 +75,7 @@ function resetFilters() {
   jenjangFilter.value = '';
   statusFilter.value = '';
   kecamatanFilter.value = '';
+  resetSession();
   router.get('/admin/sekolah');
 }
 

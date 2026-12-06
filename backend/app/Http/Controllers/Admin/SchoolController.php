@@ -92,14 +92,23 @@ class SchoolController extends Controller
             return $school;
         });
 
-        // Metrics for summary cards
+        // Metrics for summary cards (Consolidated into 1 aggregate SQL query)
+        $agg = School::toBase()->selectRaw("
+            COUNT(*) as total_schools,
+            SUM(CASE WHEN jenjang = 'SMP' THEN 1 ELSE 0 END) as total_smp,
+            SUM(CASE WHEN jenjang = 'MTs' THEN 1 ELSE 0 END) as total_mts,
+            SUM(CASE WHEN status = 'Negeri' THEN 1 ELSE 0 END) as total_negeri,
+            SUM(CASE WHEN status = 'Swasta' THEN 1 ELSE 0 END) as total_swasta,
+            SUM(CASE WHEN is_active = true THEN 1 ELSE 0 END) as total_active
+        ")->first();
+
         $metrics = [
-            'total_schools'            => School::count(),
-            'total_smp'                => School::where('jenjang', 'SMP')->count(),
-            'total_mts'                => School::where('jenjang', 'MTs')->count(),
-            'total_negeri'             => School::where('status', 'Negeri')->count(),
-            'total_swasta'             => School::where('status', 'Swasta')->count(),
-            'total_active'             => School::where('is_active', true)->count(),
+            'total_schools'            => (int)($agg->total_schools ?? 0),
+            'total_smp'                => (int)($agg->total_smp ?? 0),
+            'total_mts'                => (int)($agg->total_mts ?? 0),
+            'total_negeri'             => (int)($agg->total_negeri ?? 0),
+            'total_swasta'             => (int)($agg->total_swasta ?? 0),
+            'total_active'             => (int)($agg->total_active ?? 0),
             'total_registered_schools' => count($registeredSchoolNames),
         ];
 

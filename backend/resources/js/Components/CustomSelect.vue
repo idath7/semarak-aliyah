@@ -56,6 +56,10 @@ const props = defineProps({
   maxHeight: {
     type: String,
     default: '260px'
+  },
+  persistKey: {
+    type: String,
+    default: ''
   }
 });
 
@@ -67,6 +71,13 @@ const openUpward = ref(false);
 const searchQuery = ref('');
 const dropdownRef = ref(null);
 const searchInputRef = ref(null);
+const optionsScrollRef = ref(null);
+
+function getPersistStorageKey() {
+  if (!props.persistKey) return null;
+  const uid = (typeof window !== 'undefined' && window.__pageProps?.auth?.user?.id) || 'guest';
+  return `semarak_admin_select:${uid}:${props.persistKey}`;
+}
 
 function extractOptionsFromVNodes(vnodes) {
   const result = [];
@@ -212,15 +223,26 @@ function toggleDropdown() {
   if (isOpen.value) {
     updatePlacement();
     searchQuery.value = '';
-    if (props.searchable) {
-      nextTick(() => {
+    nextTick(() => {
+      if (props.searchable || normalizedOptions.value.length > 7) {
         searchInputRef.value?.focus();
-      });
-    }
+      }
+      const activeEl = optionsScrollRef.value?.querySelector('.custom-select-item.is-selected');
+      if (activeEl) {
+        activeEl.scrollIntoView({ block: 'nearest' });
+      }
+    });
   }
 }
 
 function selectOption(option) {
+  if (option.disabled) return;
+  const key = getPersistStorageKey();
+  if (key && typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.setItem(key, String(option.value));
+    } catch (e) {}
+  }
   emit('update:modelValue', option.value);
   emit('change', option.value, option.raw);
   isOpen.value = false;
@@ -248,6 +270,18 @@ function handleKeyDown(e) {
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside);
+  const key = getPersistStorageKey();
+  if (key && typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      const saved = window.sessionStorage.getItem(key);
+      if (saved !== null && String(saved) !== String(props.modelValue)) {
+        const match = normalizedOptions.value.find(o => String(o.value) === String(saved) && !o.disabled);
+        if (match) {
+          emit('update:modelValue', match.value);
+        }
+      }
+    } catch (e) {}
+  }
 });
 
 onUnmounted(() => {
@@ -338,6 +372,7 @@ onUnmounted(() => {
 
       <!-- Options List -->
       <div 
+        ref="optionsScrollRef"
         class="options-scroll-container py-1"
         :style="{ maxHeight: maxHeight, overflowY: 'auto' }"
       >
@@ -351,7 +386,8 @@ onUnmounted(() => {
             :key="opt.value"
             class="custom-select-item d-flex align-items-center justify-content-between px-3 py-2 cursor-pointer transition-all"
             :class="{
-              'is-selected': String(opt.value) === String(modelValue)
+              'is-selected': String(opt.value) === String(modelValue),
+              'opacity-50 pe-none': opt.disabled
             }"
             @click="selectOption(opt)"
           >

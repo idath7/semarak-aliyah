@@ -383,13 +383,33 @@ class Registration extends Model
             return ucfirst($rawGender);
         };
 
-        // Helper untuk memformat URL foto jika ada
-        $formatPhotoUrl = function (?string $path): ?string {
-            if (empty($path) || $path === '-') return null;
+        // Helper untuk memformat URL foto jika ada (aman terhadap string maupun array)
+        $formatPhotoUrl = function (mixed $path): ?string {
+            if (is_array($path)) {
+                $path = $path[0] ?? null;
+            }
+            if (!is_string($path) || empty($path) || $path === '-') return null;
+            $path = trim($path);
             if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://') || str_starts_with($path, '/storage/')) {
                 return $path;
             }
             return '/storage/' . ltrim($path, '/');
+        };
+
+        $formatPhotoList = function (mixed $paths) use ($formatPhotoUrl): array {
+            if (empty($paths)) return [];
+            $items = is_array($paths) ? $paths : [$paths];
+            $urls = [];
+            foreach ($items as $item) {
+                if (is_array($item)) {
+                    $item = $item['url'] ?? ($item['path'] ?? null);
+                }
+                $u = $formatPhotoUrl($item);
+                if ($u && !in_array($u, $urls, true)) {
+                    $urls[] = $u;
+                }
+            }
+            return $urls;
         };
 
         // Helper ekstraksi kolom tambahan kustom di luar field standar
@@ -457,6 +477,7 @@ class Registration extends Model
                     'custom_columns' => $extractCustomCols($st),
                     'photo' => $formatPhotoUrl($st['photo_formal'] ?? ($st['photo'] ?? ($st['foto_formal'] ?? ($st['foto'] ?? null)))),
                     'photo_freestyle' => $formatPhotoUrl($st['photo_freestyle'] ?? ($st['foto_bebas'] ?? null)),
+                    'photo_freestyle_list' => $formatPhotoList($st['photo_freestyle_urls'] ?? ($st['photo_freestyle'] ?? ($st['foto_bebas'] ?? null))),
                     'source' => 'Delegasi Terstruktur',
                 ];
             }
@@ -516,6 +537,7 @@ class Registration extends Model
                     'custom_columns' => $extractCustomCols($st),
                     'photo' => $formatPhotoUrl($st['foto_formal'] ?? ($st['pas_foto'] ?? ($st['foto_siswa'] ?? ($st['photo_formal'] ?? ($st['photo'] ?? null))))),
                     'photo_freestyle' => $formatPhotoUrl($st['foto_bebas'] ?? ($st['photo_freestyle'] ?? null)),
+                    'photo_freestyle_list' => $formatPhotoList($st['photo_freestyle_urls'] ?? ($st['foto_bebas'] ?? ($st['photo_freestyle'] ?? null))),
                     'source' => 'Formulir Pendaftaran (Repeater)',
                 ];
             }
@@ -551,6 +573,7 @@ class Registration extends Model
                 'custom_columns' => $extractCustomCols($cf),
                 'photo' => $formatPhotoUrl($cf['foto_formal'] ?? ($cf['pas_foto'] ?? ($cf['foto_siswa'] ?? ($cf['photo_formal'] ?? ($cf['photo'] ?? null))))),
                 'photo_freestyle' => $formatPhotoUrl($cf['foto_bebas'] ?? ($cf['photo_freestyle'] ?? null)),
+                'photo_freestyle_list' => $formatPhotoList($cf['photo_freestyle_urls'] ?? ($cf['foto_bebas'] ?? ($cf['photo_freestyle'] ?? null))),
                 'source' => 'Formulir Pendaftaran (Tunggal)',
             ];
 

@@ -6,6 +6,7 @@ import { usePermission } from '@/Composables/usePermission';
 import { useTheme } from '@/Composables/useTheme';
 import VelzonConfirmModal from '@/Components/VelzonConfirmModal.vue';
 import AvatarCropperModal from '@/Components/AvatarCropperModal.vue';
+import ResponsiveTooltip from '@/Components/ResponsiveTooltip.vue';
 
 const page = usePage();
 const { can, canAny, isSuperAdmin } = usePermission();
@@ -1179,6 +1180,9 @@ onUnmounted(() => {
         @save="handleSaveMyAvatar"
         @delete="handleDeleteMyAvatar"
       />
+
+      <!-- Global Responsive UI Tooltip Singleton -->
+      <ResponsiveTooltip />
     </main>
   </div>
 </template>
@@ -1755,6 +1759,53 @@ onUnmounted(() => {
 
 [data-bs-theme="dark"] .table tr:hover td {
   background-color: rgba(255, 255, 255, 0.05) !important;
+}
+
+/* Global Session Last Viewed Row Highlight (Light & Dark Mode) */
+.table tbody tr.table-last-viewed td {
+  background-color: rgba(59, 130, 246, 0.08) !important;
+  transition: background-color 0.25s ease;
+}
+.table tbody tr.table-last-viewed td:first-child {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+[data-bs-theme="dark"] .table tbody tr.table-last-viewed td,
+[data-layout-mode="dark"] .table tbody tr.table-last-viewed td {
+  background-color: rgba(59, 130, 246, 0.16) !important;
+}
+[data-bs-theme="dark"] .table tbody tr.table-last-viewed td:first-child,
+[data-layout-mode="dark"] .table tbody tr.table-last-viewed td:first-child {
+  box-shadow: inset 3px 0 0 #60a5fa;
+}
+
+/* Global Dark Mode Badge Luminescence & Solid Contrast */
+[data-bs-theme="dark"] .badge.bg-warning.text-dark,
+[data-layout-mode="dark"] .badge.bg-warning.text-dark {
+  color: #0f172a !important;
+}
+[data-bs-theme="dark"] .badge.bg-primary-subtle {
+  background-color: rgba(59, 130, 246, 0.22) !important;
+  color: #93c5fd !important;
+}
+[data-bs-theme="dark"] .badge.bg-success-subtle {
+  background-color: rgba(16, 185, 129, 0.22) !important;
+  color: #86efac !important;
+}
+[data-bs-theme="dark"] .badge.bg-warning-subtle {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+  color: #fde047 !important;
+}
+[data-bs-theme="dark"] .badge.bg-danger-subtle {
+  background-color: rgba(239, 68, 68, 0.22) !important;
+  color: #fca5a5 !important;
+}
+[data-bs-theme="dark"] .badge.bg-info-subtle {
+  background-color: rgba(14, 165, 233, 0.22) !important;
+  color: #7dd3fc !important;
+}
+[data-bs-theme="dark"] .badge.bg-secondary-subtle {
+  background-color: rgba(148, 163, 184, 0.22) !important;
+  color: #e2e8f0 !important;
 }
 
 [data-bs-theme="dark"] .form-control,

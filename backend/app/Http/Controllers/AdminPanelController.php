@@ -182,15 +182,16 @@ class AdminPanelController extends Controller
     public function pendaftar(Request $request)
     {
         $query = Registration::orderBy('id', 'desc');
+        $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
 
         if ($request->filled('search')) {
             $s = $request->search;
-            $query->where(function($q) use ($s) {
-                $q->where('school_name', 'like', "%{$s}%")
-                  ->orWhere('mentor_name', 'like', "%{$s}%")
-                  ->orWhere('reg_code', 'like', "%{$s}%")
-                  ->orWhere('competition_title', 'like', "%{$s}%")
-                  ->orWhere('participants_names', 'like', "%{$s}%");
+            $query->where(function($q) use ($s, $likeOp) {
+                $q->where('school_name', $likeOp, "%{$s}%")
+                  ->orWhere('mentor_name', $likeOp, "%{$s}%")
+                  ->orWhere('reg_code', $likeOp, "%{$s}%")
+                  ->orWhere('competition_title', $likeOp, "%{$s}%")
+                  ->orWhere('participants_names', $likeOp, "%{$s}%");
             });
         }
 
@@ -203,7 +204,12 @@ class AdminPanelController extends Controller
         }
 
         $registrations = $query->get();
-        $competitions = Competition::orderBy('id', 'asc')->get();
+        $competitions = Competition::orderBy('id', 'asc')->get([
+            'id', 'title', 'category', 'category_label', 'fee',
+            'participant_type', 'min_participants', 'max_participants',
+            'reserve_participants', 'max_teams', 'max_quota', 'current_quota',
+            'status', 'custom_fields',
+        ]);
 
         $statsData = Registration::toBase()
             ->selectRaw("
@@ -280,6 +286,18 @@ class AdminPanelController extends Controller
                 ->get(['id', 'reg_code', 'competition_title', 'participants_names', 'registration_status', 'payment_status', 'total_fee']);
         }
 
+        $detailedParticipants = array_map(function ($p) use ($registration) {
+            $p['photo_hash'] = !empty($p['photo']) ? $this->makeMediaHash($registration->id, $p['photo']) : null;
+            $p['photo_freestyle_hash'] = !empty($p['photo_freestyle']) ? $this->makeMediaHash($registration->id, $p['photo_freestyle']) : null;
+            $p['photo_freestyle_hashes'] = array_map(
+                fn($url) => ['url' => $url, 'hash' => $this->makeMediaHash($registration->id, $url)],
+                $p['photo_freestyle_list'] ?? []
+            );
+            return $p;
+        }, $registration->detailed_participants);
+
+        $mediaHashMap = $this->collectRegistrationAllowedMediaMap($registration);
+
         return \Inertia\Inertia::render('Admin/PendaftarDetail', [
             'registration' => $registration,
             'competition' => $competition,
@@ -289,7 +307,8 @@ class AdminPanelController extends Controller
             'prevRegistration' => $prevReg,
             'nextRegistration' => $nextReg,
             'relatedRegistrations' => $relatedRegistrations,
-            'detailedParticipants' => $registration->detailed_participants,
+            'detailedParticipants' => $detailedParticipants,
+            'mediaHashMap' => array_flip($mediaHashMap),
         ]);
     }
 
@@ -4176,7 +4195,13 @@ class AdminPanelController extends Controller
                     'custom_id' => $del['custom_id'] ?? null,
                     'custom_columns' => $del['custom_columns'] ?? [],
                     'photo' => $del['photo'] ?? null,
+                    'photo_hash' => !empty($del['photo']) ? $this->makeMediaHash($reg->id, $del['photo']) : null,
                     'photo_freestyle' => $del['photo_freestyle'] ?? null,
+                    'photo_freestyle_list' => $del['photo_freestyle_list'] ?? [],
+                    'photo_freestyle_hashes' => array_map(
+                        fn($url) => ['url' => $url, 'hash' => $this->makeMediaHash($reg->id, $url)],
+                        $del['photo_freestyle_list'] ?? []
+                    ),
                     'source' => $del['source'] ?? 'Pendaftaran',
                     'school_name' => $school,
                     'school_district' => $district,
@@ -5404,6 +5429,466 @@ class AdminPanelController extends Controller
         $registration->save();
 
         return redirect()->back()->with('success', "Cabang lomba pendaftar #{$registration->reg_code} ({$registration->school_name}) berhasil dipindahkan ke \"{$newTitle}\"!");
+    }
+
+    /**
+     * Halaman Khusus Detail Kontingen Sekolah (dibuka saat klik nama sekolah di Data Pendaftar Masuk).
+     */
+    public function schoolContingentDetail(Request $request)
+    {
+        $schoolName = trim((string)($request->query('school') ?? $request->query('school_name', '')));
+        if ($schoolName === '') {
+            return redirect()->route('admin.pendaftar')->with('error', 'Nama sekolah tidak ditemukan dalam permintaan.');
+        }
+
+        $lowerSchool = mb_strtolower($schoolName);
+
+        // 1. Query pendaftaran milik sekolah menggunakan functional index LOWER(TRIM(school_name))
+        $registrations = Registration::with('competition')
+            ->whereRaw('LOWER(TRIM(school_name)) = ?', [$lowerSchool])
+            ->orderBy('id', 'desc')
+            ->get();
+
+        // Fallback normalisasi jika terdapat variasi penulisan
+        if ($registrations->isEmpty()) {
+            $normTarget = \App\Models\School::normalizeSchoolName($schoolName);
+            $registrations = Registration::with('competition')
+                ->whereNotNull('school_name')
+                ->orderBy('id', 'desc')
+                ->get()
+                ->filter(fn($r) => \App\Models\School::normalizeSchoolName($r->school_name) === $normTarget)
+                ->values();
+        }
+
+        $displaySchoolName = $registrations->first()?->school_name ?: $schoolName;
+
+        // 2. Lookup data master sekolah di DB Sekolah
+        $masterSchool = \App\Models\School::whereRaw('LOWER(TRIM(name)) = ?', [$lowerSchool])->first();
+        if (!$masterSchool) {
+            $normTarget = \App\Models\School::normalizeSchoolName($displaySchoolName);
+            $masterSchool = \App\Models\School::all()
+                ->first(fn($s) => \App\Models\School::normalizeSchoolName($s->name) === $normTarget);
+        }
+
+        // 3. Lookup akun portal pendaftar terhubung
+        $registrantAccounts = \App\Models\Registrant::whereRaw('LOWER(TRIM(school_name)) = ?', [$lowerSchool])
+            ->orderBy('id', 'desc')
+            ->get(['id', 'name', 'email', 'phone', 'registrant_role', 'school_name', 'school_district', 'is_active', 'google_id', 'created_at']);
+
+        // 4. Agregasi cabang lomba, peserta siswa, dokumen, & metrik kontingen
+        $allCompetitions = Competition::orderBy('title', 'asc')
+            ->get(['id', 'title', 'category', 'category_label', 'participant_type', 'fee', 'max_participants']);
+
+        $registrationsData = [];
+        $studentsList = [];
+        $documentsList = [];
+        $seenDocUrls = [];
+
+        $totalStudents = 0;
+        $totalIndividual = 0;
+        $totalTeam = 0;
+        $totalFee = 0;
+        $verifiedFee = 0;
+        $verifiedRegCount = 0;
+        $paidRegCount = 0;
+        $checkedInCount = 0;
+        $hasAllIn = false;
+
+        foreach ($registrations as $reg) {
+            $comp = $reg->competition;
+            $rawType = strtolower((string)($comp?->participant_type ?? 'individu'));
+            $isTeam = in_array($rawType, ['tim', 'beregu', 'team', 'grup', 'group']);
+            $participantType = $isTeam ? 'tim' : 'individu';
+
+            $totalFee += (int)$reg->total_fee;
+            if ($reg->package_type === 'Paket All-In') {
+                $hasAllIn = true;
+            }
+            if ($reg->registration_status === 'Terverifikasi') {
+                $verifiedRegCount++;
+            }
+            if ($reg->payment_status === 'Terverifikasi') {
+                $paidRegCount++;
+                $verifiedFee += (int)$reg->total_fee;
+            }
+            if ($reg->checkin_status === 'checked_in' || stripos((string)$reg->checkin_status, 'sudah') !== false) {
+                $checkedInCount++;
+            }
+
+            $detailed = $reg->detailed_participants;
+            $compStudentsCount = count($detailed);
+            $totalStudents += $compStudentsCount;
+            if ($isTeam) {
+                $totalTeam += $compStudentsCount;
+            } else {
+                $totalIndividual += $compStudentsCount;
+            }
+
+            foreach ($detailed as $idx => $del) {
+                $studentIdx = $idx + 1;
+                $studentsList[] = [
+                    'uid' => $reg->id . '_' . $studentIdx,
+                    'registration_id' => $reg->id,
+                    'reg_code' => $reg->reg_code,
+                    'student_index' => $studentIdx,
+                    'name' => $del['name'] ?? '-',
+                    'nisn' => $del['nisn'] ?? '-',
+                    'gender' => $del['gender'] ?? '-',
+                    'grade' => $del['grade'] ?? '-',
+                    'birth_date' => $del['birth_date'] ?? null,
+                    'wa_number' => $del['wa_number'] ?? null,
+                    'is_captain' => (bool)($del['is_captain'] ?? false),
+                    'team_role' => $del['team_role'] ?? ($isTeam ? 'Anggota' : 'Peserta Tunggal'),
+                    'custom_id' => $del['custom_id'] ?? null,
+                    'custom_columns' => $del['custom_columns'] ?? [],
+                    'photo' => $del['photo'] ?? null,
+                    'photo_hash' => !empty($del['photo']) ? $this->makeMediaHash($reg->id, $del['photo']) : null,
+                    'photo_freestyle' => $del['photo_freestyle'] ?? null,
+                    'photo_freestyle_list' => $del['photo_freestyle_list'] ?? [],
+                    'photo_freestyle_hashes' => array_map(
+                        fn($url) => ['url' => $url, 'hash' => $this->makeMediaHash($reg->id, $url)],
+                        $del['photo_freestyle_list'] ?? []
+                    ),
+                    'competition_id' => $reg->competition_id,
+                    'competition_title' => $reg->competition_title ?: ($comp?->title ?? '-'),
+                    'participant_type' => $participantType,
+                    'registration_status' => $reg->registration_status ?: 'Menunggu Verifikasi',
+                    'payment_status' => $reg->payment_status ?: 'Menunggu Verifikasi',
+                    'checkin_status' => $reg->checkin_status ?: 'Belum Hadir',
+                    'source' => $del['source'] ?? 'Pendaftaran',
+                ];
+            }
+
+            // Kumpulkan dokumen & bukti bayar kontingen
+            $cf = is_array($reg->custom_fields) ? $reg->custom_fields : [];
+            if (!empty($reg->payment_proof)) {
+                $url = str_starts_with($reg->payment_proof, '/') || str_starts_with($reg->payment_proof, 'http')
+                    ? $reg->payment_proof
+                    : '/storage/' . ltrim($reg->payment_proof, '/');
+                if (!isset($seenDocUrls[$url])) {
+                    $seenDocUrls[$url] = true;
+                    $documentsList[] = [
+                        'id' => 'pay_' . $reg->id,
+                        'registration_id' => $reg->id,
+                        'reg_code' => $reg->reg_code,
+                        'competition_title' => $reg->competition_title ?: ($comp?->title ?? '-'),
+                        'title' => 'Bukti Pembayaran / Transfer',
+                        'category' => 'Pembayaran',
+                        'url' => $url,
+                        'media_hash' => $this->makeMediaHash($reg->id, $url),
+                        'filename' => basename(parse_url($url, PHP_URL_PATH) ?: $url),
+                    ];
+                }
+            }
+
+            if (is_array($reg->file_documents)) {
+                foreach ($reg->file_documents as $fIdx => $doc) {
+                    $dUrl = is_array($doc) ? ($doc['url'] ?? ($doc['file_url'] ?? '')) : (string)$doc;
+                    if ($dUrl !== '' && !isset($seenDocUrls[$dUrl])) {
+                        $seenDocUrls[$dUrl] = true;
+                        $documentsList[] = [
+                            'id' => "doc_{$reg->id}_{$fIdx}",
+                            'registration_id' => $reg->id,
+                            'reg_code' => $reg->reg_code,
+                            'competition_title' => $reg->competition_title ?: ($comp?->title ?? '-'),
+                            'title' => is_array($doc) ? ($doc['title'] ?? ($doc['label'] ?? 'Lampiran Berkas')) : 'Lampiran Berkas',
+                            'category' => 'Lampiran',
+                            'url' => $dUrl,
+                            'media_hash' => $this->makeMediaHash($reg->id, $dUrl),
+                            'filename' => is_array($doc) ? ($doc['filename'] ?? ($doc['name'] ?? basename($dUrl))) : basename($dUrl),
+                        ];
+                    }
+                }
+            }
+
+            $registrationsData[] = [
+                'id' => $reg->id,
+                'reg_code' => $reg->reg_code,
+                'competition_id' => $reg->competition_id,
+                'competition_title' => $reg->competition_title ?: ($comp?->title ?? '-'),
+                'category_name' => $comp?->category_label ?? ($comp?->category ?? 'Umum'),
+                'participant_type' => $participantType,
+                'package_type' => $reg->package_type ?: 'Paket Satuan',
+                'total_fee' => (int)$reg->total_fee,
+                'payment_status' => $reg->payment_status ?: 'Menunggu Verifikasi',
+                'registration_status' => $reg->registration_status ?: 'Menunggu Verifikasi',
+                'checkin_status' => $reg->checkin_status ?: 'Belum Hadir',
+                'draw_number' => $reg->draw_number,
+                'mentor_name' => $reg->mentor_name ?: '-',
+                'mentor_wa' => $reg->mentor_wa ?: '-',
+                'participants_count' => $compStudentsCount,
+                'participants_names' => $reg->participants_names,
+                'created_at' => $reg->created_at?->format('d/m/Y H:i'),
+            ];
+        }
+
+        // Info sekolah terpadu
+        $mentorName = $registrations->pluck('mentor_name')->filter()->first() ?: ($registrantAccounts->first()?->name ?? '-');
+        $mentorWa = $registrations->pluck('mentor_wa')->filter()->first() ?: ($registrantAccounts->first()?->phone ?? '-');
+        $district = $masterSchool?->kecamatan;
+        if (empty($district)) {
+            foreach ($registrations as $r) {
+                $cf = is_array($r->custom_fields) ? $r->custom_fields : [];
+                $k = $cf['school_district'] ?? ($cf['kecamatan'] ?? ($cf['kecamatan_sekolah'] ?? null));
+                if (!empty($k)) {
+                    $district = $k;
+                    break;
+                }
+            }
+        }
+
+        $schoolProfile = [
+            'name' => $displaySchoolName,
+            'jenjang' => $masterSchool?->jenjang ?? (stripos($displaySchoolName, 'mts') !== false ? 'MTs' : (stripos($displaySchoolName, 'smp') !== false ? 'SMP' : '-')),
+            'status' => $masterSchool?->status ?? '-',
+            'npsn' => $masterSchool?->npsn ?? '-',
+            'kecamatan' => $district ?: '-',
+            'alamat' => $masterSchool?->alamat ?? '-',
+            'phone' => $masterSchool?->phone ?? $mentorWa,
+            'email' => $masterSchool?->email ?? ($registrantAccounts->first()?->email ?? '-'),
+            'principal_name' => $masterSchool?->principal_name ?? '-',
+            'mentor_name' => $mentorName,
+            'mentor_wa' => $mentorWa,
+            'has_all_in' => $hasAllIn,
+            'package_type' => $hasAllIn ? 'Paket All-In' : 'Paket Satuan',
+            'master_id' => $masterSchool?->id,
+        ];
+
+        $totalRegs = count($registrationsData);
+        $paymentSummary = 'Belum Lunas';
+        if ($totalRegs > 0 && $paidRegCount === $totalRegs) {
+            $paymentSummary = 'Lunas';
+        } elseif ($registrations->contains(fn($r) => $r->payment_status === 'Menunggu Verifikasi')) {
+            $paymentSummary = 'Menunggu Verifikasi';
+        } elseif ($paidRegCount > 0) {
+            $paymentSummary = 'Sebagian';
+        }
+
+        return \Inertia\Inertia::render('Admin/SchoolDetail', [
+            'school' => $schoolProfile,
+            'registrations' => $registrationsData,
+            'students' => $studentsList,
+            'documents' => $documentsList,
+            'accounts' => $registrantAccounts,
+            'competitions' => $allCompetitions,
+            'summary' => [
+                'total_competitions' => $totalRegs,
+                'total_students' => $totalStudents,
+                'total_individual' => $totalIndividual,
+                'total_team' => $totalTeam,
+                'total_fee' => $totalFee,
+                'verified_fee' => $verifiedFee,
+                'verified_registrations' => $verifiedRegCount,
+                'paid_registrations' => $paidRegCount,
+                'checked_in_count' => $checkedInCount,
+                'payment_summary' => $paymentSummary,
+            ],
+        ]);
+    }
+
+    /**
+     * Unduh Foto Original Peserta Secara Aman (100% file asli tanpa re-kompresi).
+     */
+    public function downloadParticipantPhoto(Request $request, string|int $id, int $studentIndex)
+    {
+        $registration = Registration::with('competition')->findOrFail($id);
+        $delegates = $registration->detailed_participants;
+
+        $targetIdx = $studentIndex - 1;
+        if (!isset($delegates[$targetIdx])) {
+            abort(404, 'Data peserta tidak ditemukan dalam pendaftaran ini.');
+        }
+
+        $student = $delegates[$targetIdx];
+        $type = $request->query('type', 'formal');
+        $freestyleIdx = max(0, (int)$request->query('index', 0));
+
+        $photoUrl = null;
+        if ($type === 'freestyle') {
+            $list = $student['photo_freestyle_list'] ?? [];
+            $photoUrl = $list[$freestyleIdx] ?? ($student['photo_freestyle'] ?? null);
+        } else {
+            $photoUrl = $student['photo'] ?? ($student['photo_freestyle'] ?? null);
+        }
+
+        if (empty($photoUrl)) {
+            abort(404, 'Peserta ini belum memiliki file foto.');
+        }
+
+        $realPath = $this->resolveSafePublicStoragePath($photoUrl, ['jpg', 'jpeg', 'png', 'webp', 'gif']);
+        if (!$realPath) {
+            abort(404, 'Berkas foto original tidak ditemukan atau tidak valid di server.');
+        }
+
+        $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION) ?: 'jpg');
+        $safeStudent = preg_replace('/[^a-zA-Z0-9_-]+/', '_', trim((string)($student['name'] ?? 'Peserta')));
+        $safeSchool = preg_replace('/[^a-zA-Z0-9_-]+/', '_', trim((string)($registration->school_name ?? 'Sekolah')));
+        $safeCode = preg_replace('/[^a-zA-Z0-9_-]+/', '', trim((string)($registration->reg_code ?? $id)));
+        $prefix = $type === 'freestyle' ? 'FotoBebas' : 'PasFoto';
+
+        $downloadName = trim("{$prefix}_{$safeStudent}_{$safeSchool}_{$safeCode}", '_') . ".{$ext}";
+
+        return response()->download($realPath, $downloadName, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-cache',
+        ]);
+    }
+
+    /**
+     * Unduh Berkas Foto / Dokumen Registrasi via Signed Media Hash (anti IDOR & path traversal).
+     */
+    public function downloadRegistrationMedia(Request $request, string|int $id)
+    {
+        $hash = (string)$request->query('hash', '');
+        if ($hash === '' || !preg_match('/^[a-f0-9]{64}$/i', $hash)) {
+            abort(404, 'Token berkas tidak valid.');
+        }
+
+        $registration = Registration::with('competition')->findOrFail($id);
+        $allowedMap = $this->collectRegistrationAllowedMediaMap($registration);
+
+        $matchedUrl = null;
+        foreach ($allowedMap as $allowedHash => $url) {
+            if (hash_equals($allowedHash, $hash)) {
+                $matchedUrl = $url;
+                break;
+            }
+        }
+
+        if (!$matchedUrl) {
+            abort(404, 'Berkas media tidak ditemukan atau bukan milik pendaftaran ini.');
+        }
+
+        $realPath = $this->resolveSafePublicStoragePath($matchedUrl, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'doc', 'docx']);
+        if (!$realPath) {
+            abort(404, 'File fisik tidak ditemukan di penyimpanan.');
+        }
+
+        $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION) ?: 'jpg');
+        $rawLabel = trim((string)$request->query('label', ''));
+        $safeLabel = preg_replace('/[^a-zA-Z0-9_-]+/', '_', $rawLabel !== '' ? $rawLabel : pathinfo($realPath, PATHINFO_FILENAME));
+        $safeLabel = trim($safeLabel, '_');
+        if ($safeLabel === '') {
+            $safeLabel = 'Media_Original';
+        }
+        $safeCode = preg_replace('/[^a-zA-Z0-9_-]+/', '', trim((string)($registration->reg_code ?? $id)));
+
+        $downloadName = "{$safeLabel}_{$safeCode}.{$ext}";
+
+        return response()->download($realPath, $downloadName, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-cache',
+        ]);
+    }
+
+    /**
+     * Buat HMAC hash terikat registration_id + URL untuk verifikasi kepemilikan media.
+     */
+    protected function makeMediaHash(string|int $registrationId, string $url): string
+    {
+        $appKey = (string)config('app.key', 'semarak-secret');
+        return hash_hmac('sha256', $registrationId . '|' . trim($url), $appKey);
+    }
+
+    /**
+     * Kumpulkan seluruh URL media milik sebuah registrasi yang sah untuk diunduh oleh admin.
+     *
+     * @return array<string, string> Map [hmacHash => url]
+     */
+    protected function collectRegistrationAllowedMediaMap(Registration $registration): array
+    {
+        $urls = [];
+
+        foreach ($registration->detailed_participants as $del) {
+            if (!empty($del['photo'])) {
+                $urls[] = $del['photo'];
+            }
+            if (!empty($del['photo_freestyle'])) {
+                $urls[] = $del['photo_freestyle'];
+            }
+            foreach (($del['photo_freestyle_list'] ?? []) as $u) {
+                if (!empty($u)) {
+                    $urls[] = $u;
+                }
+            }
+        }
+
+        if (!empty($registration->payment_proof)) {
+            $urls[] = $registration->payment_proof;
+        }
+
+        if (is_array($registration->file_documents)) {
+            foreach ($registration->file_documents as $doc) {
+                $u = is_array($doc) ? ($doc['url'] ?? ($doc['file_url'] ?? '')) : (string)$doc;
+                if ($u !== '') {
+                    $urls[] = $u;
+                }
+            }
+        }
+
+        $cf = is_array($registration->custom_fields) ? $registration->custom_fields : [];
+        array_walk_recursive($cf, function ($val, $key) use (&$urls) {
+            if (is_string($val) && (str_starts_with($val, '/storage/') || str_starts_with($val, 'uploads/'))) {
+                $urls[] = $val;
+            }
+        });
+
+        $map = [];
+        foreach (array_unique($urls) as $u) {
+            $normalized = str_starts_with($u, 'http') || str_starts_with($u, '/storage/')
+                ? $u
+                : '/storage/' . ltrim($u, '/');
+            $map[$this->makeMediaHash($registration->id, $normalized)] = $normalized;
+            $map[$this->makeMediaHash($registration->id, $u)] = $u;
+        }
+
+        return $map;
+    }
+
+    /**
+     * Resolusi path fisik di dalam storage/app/public secara aman (anti Path Traversal & Symlink Escape).
+     */
+    protected function resolveSafePublicStoragePath(string $url, array $allowedExtensions = []): ?string
+    {
+        $path = trim($url);
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            $parsedPath = parse_url($path, PHP_URL_PATH);
+            $path = is_string($parsedPath) ? $parsedPath : '';
+        }
+
+        $path = ltrim($path, '/');
+        if (str_starts_with($path, 'storage/')) {
+            $path = substr($path, strlen('storage/'));
+        }
+
+        if ($path === '' || str_contains($path, '..') || str_contains($path, "\0")) {
+            return null;
+        }
+
+        $baseReal = realpath(storage_path('app/public'));
+        if ($baseReal === false) {
+            return null;
+        }
+
+        $candidate = storage_path('app/public/' . $path);
+        $realFile = realpath($candidate);
+        if ($realFile === false || !is_file($realFile)) {
+            return null;
+        }
+
+        // Pastikan file benar-benar berada di dalam jail storage/app/public
+        if (!str_starts_with($realFile, rtrim($baseReal, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)) {
+            return null;
+        }
+
+        if (!empty($allowedExtensions)) {
+            $ext = strtolower(pathinfo($realFile, PATHINFO_EXTENSION));
+            if (!in_array($ext, $allowedExtensions, true)) {
+                return null;
+            }
+        }
+
+        return $realFile;
     }
 
     /**

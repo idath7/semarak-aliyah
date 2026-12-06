@@ -4,6 +4,7 @@ import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import 'remixicon/fonts/remixicon.css';
 import { initEcho } from './echo';
 import CustomSelect from './Components/CustomSelect.vue';
+import vTooltip from './Directives/vTooltip';
 
 // Expose Echo to window for real-time Reverb events
 window.initEcho = initEcho;
@@ -45,6 +46,7 @@ createInertiaApp({
         app.use(plugin);
         app.component('CustomSelect', CustomSelect);
         app.component('custom-select', CustomSelect);
+        app.directive('tooltip', vTooltip);
         app.config.globalProperties.$echo = window.Echo;
         app.mount(el);
         try {

@@ -37,6 +37,8 @@ backend/public/hot
 
 # Database SQL Dumps & SQLite Binaries
 database/backups/*.sql
+database/backups/*.sql.gz
+database/backups/*.tmp
 !database/backups/.gitkeep
 *.db
 *.sqlite

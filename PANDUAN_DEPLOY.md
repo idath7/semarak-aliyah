@@ -211,20 +211,22 @@ Jika Anda menggunakan **Nginx Proxy Manager (NPM)**, Anda cukup menambahkan 3 bu
 
 ## 🔄 8. Langkah 7: Cara Melakukan Update Kode di Masa Mendatang
 
-Jika Anda melakukan push fitur baru atau perbaikan bug di Git, update server Anda hanya butuh 1 perintah tanpa mematikan aplikasi (**Zero-Downtime**):
+Jika Anda melakukan push fitur baru atau perbaikan bug di Git, gunakan **Smart Update** yang otomatis mendeteksi berkas apa saja yang berubah (frontend, backend, migrasi, atau Dockerfile) sehingga pembaruan berjalan sangat cepat dan **Zero-Downtime**:
 
 ```bash
 cd /var/www/semarak
 
-# Tarik kode terbaru dari GitHub
-git pull origin main
-
 # Beri izin eksekusi skrip update jika belum
 chmod +x docker-update.sh
 
-# Jalankan update instan (Otomatis backup DB, kompilasi frontend, migrasi, dan reload Octane worker)
-./docker-update.sh --quick
+# (Opsional) Simulasi melihat komponen mana saja yang akan diupdate tanpa eksekusi
+./docker-update.sh --smart --dry-run
+
+# Jalankan Smart Update (Otomatis git pull, backup DB bila ada migrasi, build hanya bila perlu, dan reload Octane)
+./docker-update.sh --smart
 ```
+
+> 💡 **Tips**: Untuk memaksa semua langkah berjalan penuh (misalnya setelah perubahan besar), jalankan `./docker-update.sh --quick` atau `./docker-update.sh --rebuild`. Untuk memantau kesehatan seluruh kontainer, gunakan `./docker-update.sh --status`.
 
 ---
 

@@ -14,21 +14,52 @@ class Setting extends Model
         'value',
     ];
 
+    public const CACHE_KEY_ALL = 'semarak_settings_all';
+
     /**
      * In-memory request cache for all settings to prevent redundant queries.
      */
     protected static ?array $allSettingsCache = null;
 
     /**
-     * Load all settings into memory once per request lifecycle.
+     * Flush in-memory setting cache (and optionally shared Redis cache).
+     */
+    public static function flushMemoryCache(bool $forgetSharedCache = false): void
+    {
+        static::$allSettingsCache = null;
+        if ($forgetSharedCache) {
+            try {
+                \Illuminate\Support\Facades\Cache::forget(self::CACHE_KEY_ALL);
+            } catch (\Throwable $e) {
+                // Ignore if cache facade unavailable during early bootstrap
+            }
+        }
+    }
+
+    /**
+     * Load all settings into memory once per request lifecycle, backed by Redis cache across Octane workers.
      */
     public static function getAll(): array
     {
         if (static::$allSettingsCache === null) {
             try {
-                static::$allSettingsCache = static::pluck('value', 'key')->toArray();
+                $cached = \Illuminate\Support\Facades\Cache::get(self::CACHE_KEY_ALL);
+                if (is_array($cached) && !empty($cached)) {
+                    static::$allSettingsCache = $cached;
+                    return static::$allSettingsCache;
+                }
+
+                $rows = static::pluck('value', 'key')->toArray();
+                static::$allSettingsCache = $rows;
+                if (!empty($rows)) {
+                    \Illuminate\Support\Facades\Cache::put(self::CACHE_KEY_ALL, $rows, now()->addMinutes(10));
+                }
             } catch (\Throwable $e) {
-                return [];
+                try {
+                    static::$allSettingsCache = static::pluck('value', 'key')->toArray();
+                } catch (\Throwable $inner) {
+                    return [];
+                }
             }
         }
         return static::$allSettingsCache;
@@ -48,7 +79,7 @@ class Setting extends Model
      */
     public static function set(string $key, mixed $value = '')
     {
-        static::$allSettingsCache = null; // Invalidate cache
+        static::flushMemoryCache(true); // Invalidate memory & shared cache across all Octane workers
         return static::updateOrCreate(
             ['key' => $key],
             ['value' => (string)($value ?? '')]

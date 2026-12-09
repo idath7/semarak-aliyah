@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   settings: {
@@ -12,8 +13,8 @@ const props = defineProps({
     required: true,
   },
   logs: {
-    type: Array,
-    default: () => [],
+    type: [Array, Object],
+    default: () => ({ data: [] }),
   },
   stats: {
     type: Object,
@@ -32,13 +33,73 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  gatewayHealth: {
+    type: Object,
+    default: () => ({
+      circuit_open: false,
+      circuit_reason: null,
+      circuit_opened_at: null,
+      effective_base_url: '',
+      host_ip: '',
+      internal_url: '',
+      best_route_ip: null,
+      queue_worker_active: false,
+      queue_connection: 'redis',
+      sessions_cached: false,
+    }),
+  },
+  filters: {
+    type: Object,
+    default: () => ({
+      type: 'all',
+      status: 'all',
+      search: '',
+      per_page: 20,
+    }),
+  },
 });
 
 const { success, error, info } = useToast();
 const { confirm: showConfirm } = useConfirmDialog();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed, resetSession } = useTableSession('wa-gateway');
+
+const healthState = ref({ ...(props.gatewayHealth || {}) });
+watch(() => props.gatewayHealth, (val) => {
+  if (val) healthState.value = { ...val };
+}, { deep: true });
+
+const logRows = computed(() => {
+  if (Array.isArray(props.logs)) return props.logs;
+  return Array.isArray(props.logs?.data) ? props.logs.data : [];
+});
+
+const logPaginationLinks = computed(() => (
+  !Array.isArray(props.logs) && Array.isArray(props.logs?.links) ? props.logs.links : []
+));
+
+const logPaginationMeta = computed(() => {
+  if (Array.isArray(props.logs)) {
+    return { from: props.logs.length ? 1 : 0, to: props.logs.length, total: props.logs.length, last_page: 1, current_page: 1 };
+  }
+  return {
+    from: props.logs?.from || 0,
+    to: props.logs?.to || 0,
+    total: props.logs?.total || 0,
+    last_page: props.logs?.last_page || 1,
+    current_page: props.logs?.current_page || 1,
+  };
+});
 
 const sessionsList = ref([...props.sessions]);
 const isLoadingSessions = ref(false);
+const hasTriedSessionFetch = ref(props.sessions.length > 0);
+let sessionsAbortCtrl = null;
+
+watch(() => props.sessions, (val) => {
+  if (Array.isArray(val) && val.length > 0) {
+    sessionsList.value = [...val];
+  }
+});
 
 const sessionOptions = computed(() => {
   const list = sessionsList.value.map(s => ({
@@ -51,17 +112,32 @@ const sessionOptions = computed(() => {
   ];
 });
 
-async function refreshSessions() {
+async function refreshSessions(force = true) {
+  if (sessionsAbortCtrl) sessionsAbortCtrl.abort();
+  sessionsAbortCtrl = new AbortController();
   isLoadingSessions.value = true;
+  hasTriedSessionFetch.value = true;
   try {
-    const res = await fetch('/admin/pengaturan/wa-gateway/sessions');
+    const res = await fetch(`/admin/pengaturan/wa-gateway/sessions?force=${force ? '1' : '0'}`, {
+      signal: sessionsAbortCtrl.signal,
+      headers: { Accept: 'application/json' },
+    });
     const json = await res.json();
+    if (json.health) healthState.value = { ...json.health };
     if (json.status === 'success' && Array.isArray(json.data)) {
       sessionsList.value = json.data;
-      success(`Berhasil memuat ${json.data.length} sesi dari OpenWA.`, 'Sesi Dimuat');
+      if (force) {
+        if (json.data.length > 0) {
+          success(`Berhasil memuat ${json.data.length} sesi dari OpenWA.`, 'Sesi Dimuat');
+        } else {
+          info('Belum ada sesi terdeteksi atau server OpenWA sedang tidak terjangkau.', 'Info Sesi');
+        }
+      }
     }
   } catch (err) {
-    error('Gagal memuat sesi: ' + err.message);
+    if (err?.name !== 'AbortError' && force) {
+      error('Gagal memuat sesi: ' + err.message);
+    }
   } finally {
     isLoadingSessions.value = false;
   }
@@ -70,6 +146,14 @@ async function refreshSessions() {
 // WhatsApp Groups State & Refresh
 const groupsList = ref([...props.groups]);
 const isLoadingGroups = ref(false);
+const hasTriedGroupFetch = ref(props.groups.length > 0);
+let groupsAbortCtrl = null;
+
+watch(() => props.groups, (val) => {
+  if (Array.isArray(val) && val.length > 0) {
+    groupsList.value = [...val];
+  }
+});
 
 const groupOptions = computed(() => {
   const list = groupsList.value.map(g => ({
@@ -83,17 +167,32 @@ const groupOptions = computed(() => {
   ];
 });
 
-async function refreshGroups() {
+async function refreshGroups(force = true) {
+  if (groupsAbortCtrl) groupsAbortCtrl.abort();
+  groupsAbortCtrl = new AbortController();
   isLoadingGroups.value = true;
+  hasTriedGroupFetch.value = true;
   try {
-    const res = await fetch('/admin/pengaturan/wa-gateway/groups');
+    const res = await fetch(`/admin/pengaturan/wa-gateway/groups?force=${force ? '1' : '0'}`, {
+      signal: groupsAbortCtrl.signal,
+      headers: { Accept: 'application/json' },
+    });
     const json = await res.json();
+    if (json.health) healthState.value = { ...json.health };
     if (json.status === 'success' && Array.isArray(json.data)) {
       groupsList.value = json.data;
-      success(`Berhasil memuat ${json.data.length} grup WhatsApp dari OpenWA.`, 'Grup Dimuat');
+      if (force) {
+        if (json.data.length > 0) {
+          success(`Berhasil memuat ${json.data.length} grup WhatsApp dari OpenWA.`, 'Grup Dimuat');
+        } else {
+          info('Belum ada daftar grup termuat atau sesi OpenWA belum siap.', 'Info Grup');
+        }
+      }
     }
   } catch (err) {
-    error('Gagal memuat grup WhatsApp: ' + err.message);
+    if (err?.name !== 'AbortError' && force) {
+      error('Gagal memuat grup WhatsApp: ' + err.message);
+    }
   } finally {
     isLoadingGroups.value = false;
   }
@@ -103,7 +202,9 @@ async function refreshGroups() {
 const form = useForm({
   wa_gateway_enabled: props.settings.enabled ? '1' : '0',
   wa_gateway_provider: props.settings.provider || 'openwa',
-  wa_gateway_url: props.settings.gateway_url || 'http://localhost:8085',
+  wa_gateway_url: props.settings.gateway_url || 'https://wacld.maswahas.sch.id',
+  wa_gateway_host_ip: props.settings.host_ip || '',
+  wa_gateway_internal_url: props.settings.internal_url || '',
   wa_api_key: props.settings.api_key || '',
   wa_sender_session: props.settings.sender_session || 'default',
   wa_endpoint_send: props.settings.endpoint_send || '/sendText',
@@ -111,6 +212,8 @@ const form = useForm({
   wa_auth_header_type: props.settings.auth_header_type || 'api_key',
   wa_chat_id_format: props.settings.chat_id_format || 'c_us',
   wa_ssl_bypass: props.settings.ssl_bypass !== false ? '1' : '0',
+  wa_connect_timeout: Number(props.settings.connect_timeout || 3),
+  wa_request_timeout: Number(props.settings.request_timeout || 8),
   wa_notify_new_registration: props.settings.notify_new_registration ? '1' : '0',
   wa_notify_admin_new_registration: props.settings.notify_admin_new_registration ? '1' : '0',
   wa_admin_notification_numbers: props.settings.admin_notification_numbers || '083850070767',
@@ -163,6 +266,8 @@ const filterTypeOptions = [
   { value: 'new_registration_admin', label: 'Pendaftaran Baru (Admin)' },
   { value: 'verification_registration', label: 'Verifikasi Berkas / Pendaftaran' },
   { value: 'verification_payment', label: 'Verifikasi Pembayaran (Lunas)' },
+  { value: 'otp', label: 'Kode OTP Login' },
+  { value: 'delegation', label: 'Penunjukan PIC Delegasi' },
   { value: 'manual', label: 'Kirim Manual' },
 ];
 
@@ -171,6 +276,12 @@ const filterStatusOptions = [
   { value: 'success', label: 'Berhasil Terkirim (Sukses)' },
   { value: 'failed', label: 'Gagal Terkirim' },
   { value: 'pending', label: 'Dalam Antrean (Pending)' },
+];
+
+const perPageOptions = [
+  { value: 10, label: '10 baris' },
+  { value: 20, label: '20 baris' },
+  { value: 50, label: '50 baris' },
 ];
 
 // Show/Hide API Key password toggle
@@ -192,11 +303,31 @@ async function testConnection() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
       },
+      body: JSON.stringify({
+        wa_gateway_url: form.wa_gateway_url,
+        wa_gateway_host_ip: form.wa_gateway_host_ip,
+        wa_gateway_internal_url: form.wa_gateway_internal_url,
+        wa_api_key: form.wa_api_key,
+        wa_sender_session: form.wa_sender_session,
+        wa_ssl_bypass: form.wa_ssl_bypass,
+        wa_auth_header_type: form.wa_auth_header_type,
+        wa_endpoint_status: form.wa_endpoint_status,
+        wa_connect_timeout: form.wa_connect_timeout,
+        wa_request_timeout: form.wa_request_timeout,
+      }),
     });
     const data = await res.json();
     connectionResult.value = data;
+    if (data.health) {
+      healthState.value = { ...data.health };
+    }
+    if (Array.isArray(data.sessions) && data.sessions.length > 0) {
+      sessionsList.value = data.sessions;
+      hasTriedSessionFetch.value = true;
+    }
 
     if (data.success) {
       success(data.message, 'Koneksi Berhasil');
@@ -226,6 +357,12 @@ const testMsgForm = ref({
 const isSendingTest = ref(false);
 const testSendResult = ref(null);
 
+watch(() => testMsgForm.value.target_type, (targetType) => {
+  if (targetType === 'group' && groupsList.value.length === 0 && !hasTriedGroupFetch.value) {
+    refreshGroups(false);
+  }
+});
+
 async function sendTestMessage() {
   const isGroup = testMsgForm.value.target_type === 'group';
   const targetGroupId = testMsgForm.value.group_id === 'custom'
@@ -253,6 +390,7 @@ async function sendTestMessage() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
       },
       body: JSON.stringify({
@@ -272,7 +410,7 @@ async function sendTestMessage() {
           : 'Pesan uji coba berhasil terkirim melalui OpenWA!',
         'Terkirim'
       );
-      router.reload({ only: ['logs', 'stats'] });
+      router.reload({ only: ['logs', 'stats', 'gatewayHealth'], preserveScroll: true });
     } else {
       error(data.message || 'Gagal mengirim pesan uji coba.', 'Gagal');
     }
@@ -292,6 +430,8 @@ function submitSettings() {
   form.post('/admin/pengaturan/wa-gateway', {
     preserveScroll: true,
     onSuccess: () => {
+      hasTriedSessionFetch.value = false;
+      hasTriedGroupFetch.value = false;
       success('Konfigurasi WhatsApp Gateway OpenWA berhasil diperbarui!', 'Tersimpan');
     },
     onError: (errs) => {
@@ -301,8 +441,20 @@ function submitSettings() {
   });
 }
 
-// Main Segmented Navigation Tab
+// Main Segmented Navigation Tab & Session Last View
 const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+const restoredSession = restoreState({
+  type: 'all',
+  status: 'all',
+  search: '',
+  perPage: 20,
+}, {
+  type: urlParams.get('type') || props.filters?.type,
+  status: urlParams.get('status') || props.filters?.status,
+  search: urlParams.get('search') || props.filters?.search,
+  perPage: urlParams.get('per_page') ? Number(urlParams.get('per_page')) : props.filters?.per_page,
+});
+
 const activeMainTab = ref(urlParams.get('tab') || 'logs');
 
 function setMainTab(tab) {
@@ -314,14 +466,38 @@ function setMainTab(tab) {
   }
 }
 
-// Reactive Log filters & search
-const filterType = ref(urlParams.get('type') || 'all');
-const filterStatus = ref(urlParams.get('status') || 'all');
-const searchQuery = ref(urlParams.get('search') || '');
+// Lazy non-blocking fetch saat membuka tab Server / Automation
+watch(activeMainTab, (tab) => {
+  if ((tab === 'server' || tab === 'automation') && sessionsList.value.length === 0 && !hasTriedSessionFetch.value) {
+    refreshSessions(false);
+  }
+  if (tab === 'automation' && form.wa_notify_admin_group === '1' && groupsList.value.length === 0 && !hasTriedGroupFetch.value) {
+    refreshGroups(false);
+  }
+});
+
+watch(() => form.wa_notify_admin_group, (enabled) => {
+  if (enabled === '1' && groupsList.value.length === 0 && !hasTriedGroupFetch.value) {
+    refreshGroups(false);
+  }
+});
+
+// Reactive Log filters, pagination & search
+const filterType = ref(restoredSession.type || 'all');
+const filterStatus = ref(restoredSession.status || 'all');
+const searchQuery = ref(restoredSession.search || '');
+const perPage = ref(Number(restoredSession.perPage || 20));
+
+bindWatchers({
+  type: filterType,
+  status: filterStatus,
+  search: searchQuery,
+  perPage,
+});
 
 let searchDebounceTimer = null;
 
-function applyLogFilter() {
+function applyLogFilter(pageNum = 1) {
   router.get(
     '/admin/pengaturan/wa-gateway',
     {
@@ -329,29 +505,55 @@ function applyLogFilter() {
       type: filterType.value,
       status: filterStatus.value,
       search: searchQuery.value,
+      per_page: perPage.value,
+      page: pageNum,
     },
-    { preserveState: true, preserveScroll: true, only: ['logs'] }
+    { preserveState: true, preserveScroll: true, only: ['logs', 'filters'] }
   );
 }
 
+function goToLogPage(url) {
+  if (!url) return;
+  router.get(url, {}, { preserveState: true, preserveScroll: true, only: ['logs', 'filters'] });
+}
+
+onMounted(() => {
+  if (activeMainTab.value === 'server' && sessionsList.value.length === 0 && !hasTriedSessionFetch.value) {
+    refreshSessions(false);
+  }
+  // Sinkronkan filter session last view bila belum ada di URL saat kembali ke halaman
+  const hasQueryFilter = urlParams.has('type') || urlParams.has('status') || urlParams.has('search') || urlParams.has('per_page');
+  if (!hasQueryFilter && (filterType.value !== 'all' || filterStatus.value !== 'all' || searchQuery.value !== '' || perPage.value !== 20)) {
+    applyLogFilter(1);
+  }
+});
+
+onUnmounted(() => {
+  clearTimeout(searchDebounceTimer);
+  if (sessionsAbortCtrl) sessionsAbortCtrl.abort();
+  if (groupsAbortCtrl) groupsAbortCtrl.abort();
+});
+
 // Auto reactive filter on dropdown change
-watch([filterType, filterStatus], () => {
-  applyLogFilter();
+watch([filterType, filterStatus, perPage], () => {
+  applyLogFilter(1);
 });
 
 // Auto reactive search with 350ms debounce
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
-    applyLogFilter();
+    applyLogFilter(1);
   }, 350);
 });
 
 function resetLogFilter() {
+  resetSession();
   filterType.value = 'all';
   filterStatus.value = 'all';
   searchQuery.value = '';
-  applyLogFilter();
+  perPage.value = 20;
+  applyLogFilter(1);
 }
 
 // Clear all logs
@@ -378,7 +580,7 @@ async function clearAllLogs() {
     const data = await res.json();
     if (data.success) {
       success(data.message || 'Seluruh log WhatsApp berhasil dibersihkan.', 'Log Dibersihkan');
-      router.reload({ only: ['logs', 'stats'] });
+      router.reload({ only: ['logs', 'stats'], preserveScroll: true });
     } else {
       error(data.message || 'Gagal membersihkan log.');
     }
@@ -411,7 +613,7 @@ async function deleteSingleLog(logId) {
     const data = await res.json();
     if (data.success) {
       success(data.message || 'Log berhasil dihapus.', 'Terhapus');
-      router.reload({ only: ['logs', 'stats'] });
+      router.reload({ only: ['logs', 'stats'], preserveScroll: true });
     } else {
       error(data.message || 'Gagal menghapus log.');
     }
@@ -420,21 +622,33 @@ async function deleteSingleLog(logId) {
   }
 }
 
-// Resend message from log
-function resendLog(logId) {
-  router.post(
-    `/admin/pengaturan/wa-gateway/resend/${logId}`,
-    {},
-    {
-      preserveScroll: true,
-      onSuccess: () => {
-        success('Permintaan kirim ulang berhasil diproses.');
+// Resend message from log (JSON async, zero full reload lag)
+const resendingLogId = ref(null);
+async function resendLog(logId) {
+  if (!logId || resendingLogId.value === logId) return;
+  resendingLogId.value = logId;
+  markLastViewed(logId);
+  try {
+    const res = await fetch(`/admin/pengaturan/wa-gateway/resend/${logId}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
       },
-      onError: (err) => {
-        error(Object.values(err)[0] || 'Gagal mengirim ulang pesan.');
-      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      success(data.message || 'Pesan berhasil dikirim ulang!', 'Terkirim');
+    } else {
+      error(data.message || 'Gagal mengirim ulang pesan.');
     }
-  );
+    router.reload({ only: ['logs', 'stats', 'gatewayHealth'], preserveScroll: true });
+  } catch (err) {
+    error('Gagal mengirim ulang: ' + err.message);
+  } finally {
+    resendingLogId.value = null;
+  }
 }
 
 // Copy placeholder variable to clipboard
@@ -456,9 +670,17 @@ const selectedLogMessage = ref(null);
 const showMessageModal = ref(false);
 
 function viewLogMessage(log) {
+  markLastViewed(log.id);
   selectedLogMessage.value = log;
   showMessageModal.value = true;
 }
+
+const activeRouteText = computed(() => {
+  if (healthState.value?.internal_url) return `Direct Internal: ${healthState.value.internal_url}`;
+  if (healthState.value?.host_ip) return `Host Override: ${healthState.value.host_ip}`;
+  if (healthState.value?.best_route_ip) return `Auto-Route: ${healthState.value.best_route_ip}`;
+  return 'DNS Standar';
+});
 
 const successRate = computed(() => {
   const total = props.stats.total_messages;
@@ -567,17 +789,43 @@ const successRate = computed(() => {
                 </li>
               </ul>
 
-              <div class="d-flex align-items-center gap-2">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline-success rounded-pill px-3 d-flex align-items-center gap-1.5"
-                  :disabled="isTestingConnection"
-                  @click="testConnection"
-                >
-                  <i class="ri-pulse-line" :class="{ 'ri-spin': isTestingConnection }"></i>
-                  <span>{{ isTestingConnection ? 'Menguji...' : 'Uji Koneksi Server' }}</span>
-                </button>
-              </div>
+                <div class="d-flex align-items-center gap-2">
+                  <span
+                    class="badge wa-badge wa-badge-neutral rounded-pill fs-11 px-2.5 py-1 d-inline-flex align-items-center gap-1.5"
+                    v-tooltip="`Rute koneksi saat ini: ${activeRouteText}`"
+                  >
+                    <i class="ri-route-line"></i>
+                    <span>{{ activeRouteText }}</span>
+                  </span>
+                  <span
+                    class="badge wa-badge rounded-pill fs-11 px-2.5 py-1 d-inline-flex align-items-center gap-1"
+                    :class="healthState.queue_worker_active ? 'wa-badge-info' : 'wa-badge-warning'"
+                    v-tooltip="healthState.queue_worker_active ? 'Worker antrean Redis aktif (non-blocking)' : 'Menggunakan fallback scheduler / antrean latar'"
+                  >
+                    <i :class="healthState.queue_worker_active ? 'ri-flashlight-line' : 'ri-time-line'"></i>
+                    <span>{{ healthState.queue_worker_active ? 'Queue Aktif' : 'Queue Standby' }}</span>
+                  </span>
+                  <button
+                    v-if="healthState.circuit_open"
+                    type="button"
+                    class="badge wa-badge wa-badge-danger rounded-pill fs-11 px-2.5 py-1 d-inline-flex align-items-center gap-1 cursor-pointer"
+                    v-tooltip="'Circuit Breaker aktif akibat timeout sebelumnya. Klik untuk uji koneksi ulang.'"
+                    @click="testConnection"
+                  >
+                    <i class="ri-shield-flash-line"></i>
+                    <span>Circuit Pause — Uji Ulang</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-success rounded-pill px-3 d-flex align-items-center gap-1.5"
+                    :disabled="isTestingConnection"
+                    v-tooltip="'Uji latensi dan rute koneksi ke server OpenWA'"
+                    @click="testConnection"
+                  >
+                    <i class="ri-pulse-line" :class="{ 'ri-spin': isTestingConnection }"></i>
+                    <span>{{ isTestingConnection ? 'Menguji...' : 'Uji Koneksi Server' }}</span>
+                  </button>
+                </div>
             </div>
           </div>
         </div>
@@ -604,42 +852,54 @@ const successRate = computed(() => {
                 </div>
                 <div class="d-flex align-items-center gap-2">
                   <span
-                    class="badge rounded-pill fs-11 px-2.5 py-1 d-inline-flex align-items-center gap-1.5"
-                    :class="form.wa_gateway_enabled === '1' ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-muted border border-secondary-subtle'"
+                    class="badge wa-badge rounded-pill fs-11 px-2.5 py-1 d-inline-flex align-items-center gap-1.5"
+                    :class="form.wa_gateway_enabled === '1' ? 'wa-badge-success' : 'wa-badge-neutral'"
                   >
                     <span :class="form.wa_gateway_enabled === '1' ? 'online-indicator' : 'offline-indicator'"></span>
                     {{ form.wa_gateway_enabled === '1' ? 'Gateway Aktif' : 'Gateway Nonaktif' }}
                   </span>
                   <span class="fs-11 text-muted d-none d-md-inline font-monospace">
-                    {{ form.wa_gateway_url }}
+                    {{ form.wa_gateway_internal_url || form.wa_gateway_url }}
                   </span>
                 </div>
               </div>
 
               <!-- Connection test result banner if just tested -->
-              <div v-if="connectionResult" class="d-flex align-items-center gap-2 fs-11 px-2.5 py-1 rounded-pill" :class="connectionResult.success ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle'">
+              <div
+                v-if="connectionResult"
+                class="d-flex align-items-center gap-2 fs-11 px-2.5 py-1 rounded-pill badge wa-badge"
+                :class="connectionResult.success ? 'wa-badge-success' : 'wa-badge-danger'"
+              >
                 <i :class="connectionResult.success ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
                 <span class="fw-semibold">{{ connectionResult.message }}</span>
-                <span v-if="connectionResult.response_time_ms" class="opacity-75">({{ connectionResult.response_time_ms }}ms)</span>
+                <span v-if="connectionResult.details?.route_used" class="opacity-85 font-monospace">
+                  [{{ connectionResult.details.route_used }}]
+                </span>
+                <span v-if="connectionResult.response_time_ms" class="opacity-85">({{ connectionResult.response_time_ms }}ms)</span>
               </div>
 
-              <!-- Right: 4 Compact Counter Badges -->
+              <!-- Right: Compact Counter Badges -->
               <div class="d-flex align-items-center gap-2 flex-wrap">
-                <div class="badge bg-body-secondary text-dark-emphasis border px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
-                  <span class="text-muted">Total:</span>
+                <div class="badge wa-badge wa-badge-neutral px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
+                  <span>Total:</span>
                   <strong>{{ stats.total_messages }}</strong>
                 </div>
-                <div class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
+                <div class="badge wa-badge wa-badge-success px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
                   <i class="ri-check-line"></i>
                   <span>Berhasil:</span>
                   <strong>{{ stats.success_messages }}</strong>
                 </div>
-                <div class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
+                <div class="badge wa-badge wa-badge-danger px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
                   <i class="ri-close-line"></i>
                   <span>Gagal:</span>
                   <strong>{{ stats.failed_messages }}</strong>
                 </div>
-                <div class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
+                <div v-if="stats.pending_messages > 0" class="badge wa-badge wa-badge-warning px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
+                  <i class="ri-loader-4-line ri-spin"></i>
+                  <span>Antrean:</span>
+                  <strong>{{ stats.pending_messages }}</strong>
+                </div>
+                <div class="badge wa-badge wa-badge-info px-2.5 py-1.5 rounded-pill fs-11 d-flex align-items-center gap-1.5">
                   <i class="ri-speed-line"></i>
                   <span>Delivery:</span>
                   <strong>{{ successRate }}%</strong>
@@ -834,8 +1094,8 @@ const successRate = computed(() => {
                 type="button"
                 class="btn btn-sm btn-outline-danger rounded-pill px-2.5 py-1 fs-11 d-flex align-items-center gap-1"
                 @click="clearAllLogs"
-                :disabled="!logs.length"
-                title="Hapus seluruh log pengiriman"
+                :disabled="!logRows.length"
+                v-tooltip="'Hapus seluruh log pengiriman'"
               >
                 <i class="ri-delete-bin-line"></i> Bersihkan Semua Log
               </button>
@@ -852,14 +1112,21 @@ const successRate = computed(() => {
                   placeholder="Semua Jenis Pesan"
                 />
               </div>
-              <div class="col-12 col-md-3">
+              <div class="col-12 col-md-2">
                 <CustomSelect
                   v-model="filterStatus"
                   :options="filterStatusOptions"
                   placeholder="Semua Status"
                 />
               </div>
-              <div class="col-12 col-md-5">
+              <div class="col-12 col-md-2">
+                <CustomSelect
+                  v-model="perPage"
+                  :options="perPageOptions"
+                  placeholder="Jumlah Baris"
+                />
+              </div>
+              <div class="col-12 col-md-4">
                 <div class="input-group input-group-sm">
                   <span class="input-group-text bg-body text-muted"><i class="ri-search-line"></i></span>
                   <input
@@ -873,7 +1140,7 @@ const successRate = computed(() => {
                     type="button"
                     class="btn btn-sm btn-light border"
                     @click="searchQuery = ''"
-                    title="Hapus pencarian"
+                    v-tooltip="'Hapus kata kunci pencarian'"
                   >
                     <i class="ri-close-line"></i>
                   </button>
@@ -884,7 +1151,7 @@ const successRate = computed(() => {
                   type="button"
                   class="btn btn-sm btn-light border rounded-pill w-100 py-1.5"
                   @click="resetLogFilter"
-                  title="Reset semua filter"
+                  v-tooltip="'Reset filter & muat ulang'"
                 >
                   <i class="ri-refresh-line"></i>
                 </button>
@@ -906,8 +1173,13 @@ const successRate = computed(() => {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(log, idx) in logs" :key="log.id">
-                    <td class="text-muted">{{ idx + 1 }}</td>
+                  <tr
+                    v-for="(log, idx) in logRows"
+                    :key="log.id"
+                    :data-session-row-id="log.id"
+                    :class="{ 'table-active': lastViewedId === log.id }"
+                  >
+                    <td class="text-muted">{{ (logPaginationMeta.from || 1) + idx }}</td>
                     <td class="fw-semibold text-dark-emphasis font-monospace fs-11">
                       {{ log.created_at }}
                     </td>
@@ -921,7 +1193,7 @@ const successRate = computed(() => {
                             <span>{{ log.recipient_name }}</span>
                             <span
                               v-if="log.phone && log.phone.includes('@g.us')"
-                              class="badge bg-purple-subtle text-purple border border-purple-subtle fs-9 px-1.5 py-0 rounded-pill"
+                              class="badge wa-badge wa-badge-info fs-9 px-1.5 py-0 rounded-pill"
                             >
                               Grup WA
                             </span>
@@ -933,37 +1205,49 @@ const successRate = computed(() => {
                     <td>
                       <span
                         v-if="log.type === 'new_registration'"
-                        class="badge bg-primary-subtle text-primary border border-primary-subtle"
+                        class="badge wa-badge wa-badge-primary"
                       >
                         Pendaftaran Baru
                       </span>
                       <span
                         v-else-if="log.type === 'new_registration_admin'"
-                        class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+                        class="badge wa-badge wa-badge-warning"
                       >
                         Tembusan Admin
                       </span>
                       <span
                         v-else-if="log.type === 'verification_registration'"
-                        class="badge bg-info-subtle text-info border border-info-subtle"
+                        class="badge wa-badge wa-badge-info"
                       >
                         Verifikasi Berkas
                       </span>
                       <span
                         v-else-if="log.type === 'verification_payment'"
-                        class="badge bg-success-subtle text-success border border-success-subtle"
+                        class="badge wa-badge wa-badge-success"
                       >
                         Verifikasi Pembayaran
                       </span>
                       <span
+                        v-else-if="log.type === 'otp'"
+                        class="badge wa-badge wa-badge-info"
+                      >
+                        Kode OTP Login
+                      </span>
+                      <span
+                        v-else-if="log.type === 'delegation'"
+                        class="badge wa-badge wa-badge-primary"
+                      >
+                        Penunjukan PIC
+                      </span>
+                      <span
                         v-else-if="log.type === 'test'"
-                        class="badge bg-secondary-subtle text-secondary border border-secondary-subtle"
+                        class="badge wa-badge wa-badge-neutral"
                       >
                         Uji Coba
                       </span>
                       <span
                         v-else
-                        class="badge bg-dark-subtle text-dark border border-dark-subtle"
+                        class="badge wa-badge wa-badge-neutral"
                       >
                         {{ log.type }}
                       </span>
@@ -973,7 +1257,7 @@ const successRate = computed(() => {
                         class="text-truncate cursor-pointer hover:text-success text-dark-emphasis"
                         style="max-width: 320px;"
                         @click="viewLogMessage(log)"
-                        title="Klik untuk melihat pesan lengkap"
+                        v-tooltip="'Klik untuk melihat isi pesan lengkap'"
                       >
                         {{ log.message }}
                       </div>
@@ -981,22 +1265,23 @@ const successRate = computed(() => {
                     <td class="text-center">
                       <span
                         v-if="log.status === 'success'"
-                        class="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1"
+                        class="badge wa-badge wa-badge-success d-inline-flex align-items-center gap-1"
                       >
                         <i class="ri-check-line"></i> Terkirim
                       </span>
                       <span
                         v-else-if="log.status === 'failed'"
-                        class="badge bg-danger-subtle text-danger border border-danger-subtle d-inline-flex align-items-center gap-1"
-                        :title="log.error_message"
+                        class="badge wa-badge wa-badge-danger d-inline-flex align-items-center gap-1"
+                        v-tooltip="log.error_message || 'Pengiriman gagal'"
                       >
                         <i class="ri-close-line"></i> Gagal
                       </span>
                       <span
                         v-else
-                        class="badge bg-warning-subtle text-warning border border-warning-subtle"
+                        class="badge wa-badge wa-badge-warning d-inline-flex align-items-center gap-1"
+                        v-tooltip="log.error_message || 'Menunggu worker antrean'"
                       >
-                        Pending
+                        <i class="ri-time-line"></i> Pending
                       </span>
                     </td>
                     <td class="text-end">
@@ -1004,7 +1289,7 @@ const successRate = computed(() => {
                         <button
                           type="button"
                           class="btn btn-sm btn-light border p-1 rounded"
-                          title="Lihat pesan lengkap"
+                          v-tooltip="'Lihat pesan lengkap'"
                           @click="viewLogMessage(log)"
                         >
                           <i class="ri-eye-line text-muted"></i>
@@ -1012,15 +1297,16 @@ const successRate = computed(() => {
                         <button
                           type="button"
                           class="btn btn-sm btn-light border p-1 rounded"
-                          title="Kirim ulang pesan ini"
+                          v-tooltip="'Kirim ulang pesan ini'"
+                          :disabled="resendingLogId === log.id"
                           @click="resendLog(log.id)"
                         >
-                          <i class="ri-restart-line text-success"></i>
+                          <i class="ri-restart-line text-success" :class="{ 'ri-spin': resendingLogId === log.id }"></i>
                         </button>
                         <button
                           type="button"
                           class="btn btn-sm btn-light border p-1 rounded"
-                          title="Hapus baris log ini"
+                          v-tooltip="'Hapus baris log ini'"
                           @click="deleteSingleLog(log.id)"
                         >
                           <i class="ri-delete-bin-line text-danger"></i>
@@ -1028,7 +1314,7 @@ const successRate = computed(() => {
                       </div>
                     </td>
                   </tr>
-                  <tr v-if="!logs.length">
+                  <tr v-if="!logRows.length">
                     <td colspan="7" class="text-center py-5 text-muted">
                       <i class="ri-inbox-line fs-32 d-block mb-1.5 opacity-50"></i>
                       <span>Tidak ada data log WhatsApp yang sesuai.</span>
@@ -1036,6 +1322,31 @@ const successRate = computed(() => {
                   </tr>
                 </tbody>
               </table>
+            </div>
+
+            <!-- Pagination Footer -->
+            <div v-if="logPaginationMeta.total > 0" class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-3 border-top mt-2">
+              <span class="fs-12 text-muted">
+                Menampilkan <strong>{{ logPaginationMeta.from }}</strong> - <strong>{{ logPaginationMeta.to }}</strong> dari <strong>{{ logPaginationMeta.total }}</strong> log
+              </span>
+              <nav v-if="logPaginationMeta.last_page > 1" aria-label="Navigasi Halaman Log WA">
+                <ul class="pagination pagination-sm m-0 gap-1 flex-wrap justify-content-center">
+                  <li
+                    v-for="(link, i) in logPaginationLinks"
+                    :key="i"
+                    class="page-item"
+                    :class="{ 'active': link.active, 'disabled': !link.url }"
+                  >
+                    <button
+                      type="button"
+                      class="page-link rounded"
+                      :disabled="!link.url"
+                      @click="goToLogPage(link.url)"
+                      v-html="link.label"
+                    ></button>
+                  </li>
+                </ul>
+              </nav>
             </div>
           </div>
         </div>
@@ -1090,6 +1401,99 @@ const successRate = computed(() => {
                   <small class="fs-10.5 text-muted d-block mt-1">
                     Alamat host server OpenWA.
                   </small>
+                </div>
+              </div>
+
+              <!-- Anti-Hairpin NAT & Timeout Tuning -->
+              <div class="p-3 rounded-3 border bg-body-tertiary">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2.5">
+                  <div>
+                    <div class="fw-bold fs-12.5 text-dark-emphasis d-flex align-items-center gap-1.5">
+                      <i class="ri-shield-flash-line text-success"></i>
+                      Optimasi Rute Koneksi & Anti-Hairpin NAT (Docker / LAN)
+                    </div>
+                    <p class="fs-11 text-muted mb-0 mt-0.5">
+                      Mengatasi <code>cURL error 28: Connection timed out</code> saat server Docker mengakses domain OpenWA yang berada di host/LAN yang sama.
+                    </p>
+                  </div>
+                  <div class="d-flex align-items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="btn btn-xs btn-outline-primary rounded-pill px-2 py-0.5 fs-10.5"
+                      v-tooltip="'Gunakan bila Nginx Proxy Manager / OpenWA berada di mesin LAN terpisah (192.168.12.16)'"
+                      @click="form.wa_gateway_host_ip = '192.168.12.16'"
+                    >
+                      Pakai IP LAN 192.168.12.16
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-0.5 fs-10.5"
+                      v-tooltip="'Gunakan bila NPM / OpenWA berjalan pada mesin/host yang sama dengan container Docker Semarak'"
+                      @click="form.wa_gateway_host_ip = 'host.docker.internal'"
+                    >
+                      Pakai host.docker.internal
+                    </button>
+                  </div>
+                </div>
+
+                <div class="row g-2.5">
+                  <div class="col-12 col-md-4">
+                    <label class="form-label fs-11.5 fw-semibold text-dark-emphasis mb-1">
+                      IP Host Override (CURLOPT_RESOLVE)
+                    </label>
+                    <input
+                      v-model="form.wa_gateway_host_ip"
+                      type="text"
+                      class="form-control form-control-sm font-monospace"
+                      placeholder="Kosong = Auto-Fallback (mis. 192.168.12.16)"
+                    />
+                    <small class="fs-10 text-muted d-block mt-0.5">
+                      Domain & SSL tetap utuh, koneksi langsung ke IP lokal/host ini.
+                    </small>
+                  </div>
+
+                  <div class="col-12 col-md-4">
+                    <label class="form-label fs-11.5 fw-semibold text-dark-emphasis mb-1">
+                      URL Internal Alternatif (Opsional)
+                    </label>
+                    <input
+                      v-model="form.wa_gateway_internal_url"
+                      type="text"
+                      class="form-control form-control-sm font-monospace"
+                      placeholder="Mis. http://192.168.12.16:3000"
+                    />
+                    <small class="fs-10 text-muted d-block mt-0.5">
+                      Bypass total reverse proxy eksternal jika OpenWA terekspos di LAN/Docker.
+                    </small>
+                  </div>
+
+                  <div class="col-6 col-md-2">
+                    <label class="form-label fs-11.5 fw-semibold text-dark-emphasis mb-1">
+                      Connect Timeout (dtk)
+                    </label>
+                    <input
+                      v-model.number="form.wa_connect_timeout"
+                      type="number"
+                      min="1"
+                      max="15"
+                      class="form-control form-control-sm"
+                    />
+                    <small class="fs-10 text-muted d-block mt-0.5">Disarankan: 3 dtk</small>
+                  </div>
+
+                  <div class="col-6 col-md-2">
+                    <label class="form-label fs-11.5 fw-semibold text-dark-emphasis mb-1">
+                      Request Timeout (dtk)
+                    </label>
+                    <input
+                      v-model.number="form.wa_request_timeout"
+                      type="number"
+                      min="2"
+                      max="30"
+                      class="form-control form-control-sm"
+                    />
+                    <small class="fs-10 text-muted d-block mt-0.5">Disarankan: 8 dtk</small>
+                  </div>
                 </div>
               </div>
 
@@ -1473,9 +1877,9 @@ const successRate = computed(() => {
                   v-for="tag in ['{nama_sekolah}', '{nama_koordinator}', '{nama_pj}', '{kode_pendaftaran}', '{cabang_lomba}', '{paket_pendaftaran}', '{total_biaya}', '{biaya}', '{nomor_wa}', '{nama_pendaftar}', '{kontak_pj}', '{status_pendaftaran}', '{status_pembayaran}', '{url_status}', '{url_dashboard}', '{url_login}', '{url_invoice}', '{admin_pendaftar_url}', '{domain}']"
                   :key="tag"
                   type="button"
-                  class="badge bg-body-secondary text-dark-emphasis border px-2 py-1 cursor-pointer hover:bg-success hover:text-white transition-all font-monospace fs-11"
+                  class="badge wa-badge wa-badge-neutral px-2 py-1 cursor-pointer hover:bg-success hover:text-white transition-all font-monospace fs-11"
                   @click="copyVariable(tag)"
-                  :title="'Klik untuk salin ' + tag"
+                  v-tooltip="'Klik untuk salin ' + tag"
                 >
                   {{ tag }}
                 </button>
@@ -1606,7 +2010,7 @@ const successRate = computed(() => {
                       type="button"
                       class="btn btn-sm btn-outline-secondary rounded-pill fs-11 px-2.5 py-0.5 d-inline-flex align-items-center gap-1"
                       @click="resetToDefaultDirectTpl"
-                      title="Pulihkan ke teks bawaan sistem"
+                      v-tooltip="'Pulihkan ke teks bawaan sistem'"
                     >
                       <i class="ri-restart-line"></i> Reset ke Standar
                     </button>
@@ -1665,10 +2069,10 @@ const successRate = computed(() => {
               <div class="fs-11 text-muted">Waktu Kirim (24 Jam)</div>
               <div class="fw-semibold fs-12 font-monospace">{{ selectedLogMessage?.created_at }}</div>
               <span
-                class="badge mt-1"
-                :class="selectedLogMessage?.status === 'success' ? 'bg-success' : 'bg-danger'"
+                class="badge wa-badge mt-1"
+                :class="selectedLogMessage?.status === 'success' ? 'wa-badge-success' : (selectedLogMessage?.status === 'pending' ? 'wa-badge-warning' : 'wa-badge-danger')"
               >
-                {{ selectedLogMessage?.status === 'success' ? 'Berhasil Terkirim' : 'Gagal' }}
+                {{ selectedLogMessage?.status === 'success' ? 'Berhasil Terkirim' : (selectedLogMessage?.status === 'pending' ? 'Dalam Antrean' : 'Gagal') }}
               </span>
             </div>
           </div>
@@ -1680,7 +2084,7 @@ const successRate = computed(() => {
           </div>
 
           <!-- Error or response details if any -->
-          <div v-if="selectedLogMessage?.error_message" class="mt-3 p-2.5 rounded-3 bg-danger-subtle text-danger border border-danger-subtle fs-11">
+          <div v-if="selectedLogMessage?.error_message" class="mt-3 p-2.5 rounded-3 wa-badge wa-badge-danger fs-11">
             <strong>Catatan Error:</strong> {{ selectedLogMessage?.error_message }}
           </div>
         </div>
@@ -1760,8 +2164,76 @@ const successRate = computed(() => {
 }
 
 [data-bs-theme="dark"] .message-preview-box {
-  background: rgba(34, 197, 94, 0.1) !important;
-  border-color: rgba(34, 197, 94, 0.25) !important;
+  background: rgba(34, 197, 94, 0.12) !important;
+  border-color: rgba(34, 197, 94, 0.3) !important;
+}
+
+/* High-contrast Badge System for Light & Dark Modes */
+.wa-badge {
+  font-weight: 600;
+  border-width: 1px;
+  border-style: solid;
+}
+.wa-badge-neutral {
+  background-color: #f1f5f9;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+.wa-badge-success {
+  background-color: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+.wa-badge-danger {
+  background-color: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.wa-badge-warning {
+  background-color: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+.wa-badge-info {
+  background-color: #e0f2fe;
+  color: #0369a1;
+  border-color: #7dd3fc;
+}
+.wa-badge-primary {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+[data-bs-theme="dark"] .wa-badge-neutral {
+  background-color: rgba(148, 163, 184, 0.18);
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.35);
+}
+[data-bs-theme="dark"] .wa-badge-success {
+  background-color: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border-color: rgba(134, 239, 172, 0.38);
+}
+[data-bs-theme="dark"] .wa-badge-danger {
+  background-color: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border-color: rgba(252, 165, 165, 0.38);
+}
+[data-bs-theme="dark"] .wa-badge-warning {
+  background-color: rgba(234, 179, 8, 0.2);
+  color: #fde047;
+  border-color: rgba(253, 224, 71, 0.38);
+}
+[data-bs-theme="dark"] .wa-badge-info {
+  background-color: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.38);
+}
+[data-bs-theme="dark"] .wa-badge-primary {
+  background-color: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  border-color: rgba(147, 197, 253, 0.38);
 }
 
 .whitespace-pre-wrap {

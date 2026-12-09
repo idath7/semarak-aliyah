@@ -2,6 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\Setting;
+use Illuminate\Queue\Events\Looping;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Schema;
 
@@ -53,5 +58,26 @@ class AppServiceProvider extends ServiceProvider
         } catch (\Throwable $e) {
             config(['database.default' => 'sqlite']);
         }
+
+        // Pastikan static cache Setting::getAll() dibersihkan setiap request di worker FrankenPHP Octane
+        if (class_exists(\Laravel\Octane\Events\RequestReceived::class)) {
+            Event::listen(\Laravel\Octane\Events\RequestReceived::class, function () {
+                Setting::flushMemoryCache(false);
+            });
+        }
+
+        // Heartbeat ringan Redis untuk mendeteksi ketersediaan container semarak_queue_worker
+        Queue::looping(function (Looping $event) {
+            static $lastHeartbeatAt = 0;
+            $now = time();
+            if (($now - $lastHeartbeatAt) >= 10) {
+                $lastHeartbeatAt = $now;
+                try {
+                    Cache::put('semarak_queue_worker_heartbeat', date('c', $now), now()->addSeconds(30));
+                } catch (\Throwable $e) {
+                    // Ignore transient cache issue in queue loop
+                }
+            }
+        });
     }
 }

@@ -245,7 +245,7 @@ class RegistrantAuthController extends Controller
                 . "Anda sekarang dapat memilih cabang lomba dan memperbarui berkas pendaftaran melalui Dashboard Pendaftar:\n"
                 . url('/pendaftar/dashboard') . "\n\n"
                 . "Salam hangat,\n*Panitia Semarak Aliyah XIV 2026*";
-            WhatsAppService::sendMessage($cleanPhone, $waMsg);
+            WhatsAppService::queueMessage($cleanPhone, $waMsg, 'welcome', $registrant->name);
         } catch (\Throwable $e) {
             Log::warning('Gagal mengirim WA selamat datang: ' . $e->getMessage());
         }

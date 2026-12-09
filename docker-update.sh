@@ -293,6 +293,7 @@ smart_update() {
     local need_app_cache_reload=false
     local need_reverb_restart=false
     local need_scheduler_restart=false
+    local need_queue_restart=false
     local need_npm_audit_warn=false
     CHANGED_FILES=""
 
@@ -416,6 +417,10 @@ smart_update() {
         need_scheduler_restart=true
     fi
 
+    if has_changed '^(backend/app/Jobs/|backend/app/Services/WhatsAppService\.php|backend/config/(queue|whatsapp)\.php)'; then
+        need_queue_restart=true
+    fi
+
     if [ "$FORCE_UPDATE" = "true" ]; then
         need_db_backup=true
         need_composer=true
@@ -449,6 +454,7 @@ smart_update() {
     show_step_tag "$need_php_restart"      "Restart FrankenPHP (Caddy/PHP.ini berubah)"
     show_step_tag "$need_reverb_restart"   "Restart WebSocket Server (Reverb)"
     show_step_tag "$need_scheduler_restart" "Restart Cron Scheduler Worker"
+    show_step_tag "$need_queue_restart"    "Restart Queue Worker (Antrean WA & Jobs)"
     echo "======================================================================"
 
     if [ "$DRY_RUN" = "true" ]; then
@@ -503,6 +509,11 @@ smart_update() {
     if [ "$need_scheduler_restart" = "true" ] && is_service_running "scheduler"; then
         echo "• File Console/Schedule berubah -> Me-restart scheduler..."
         docker compose restart scheduler
+    fi
+
+    if [ "$need_queue_restart" = "true" ] && is_service_running "queue"; then
+        echo "• File Job/WhatsAppService berubah -> Me-restart queue worker..."
+        docker compose restart queue
     fi
 
     if [ "$need_npm_audit_warn" = "true" ]; then

@@ -760,41 +760,51 @@ function submitDecision(regStatus = null, payStatus = null) {
 }
 
 // Kirim Cepat WhatsApp via OpenWA
-function sendOfficialNotification(templateKey) {
+async function sendOfficialNotification(templateKey) {
   if (!props.registration.mentor_wa) {
     toast.error('Nomor WhatsApp pembina tidak tersedia!');
     return;
   }
 
+  let fallbackText = '';
+  if (templateKey === 'tpl_reg') {
+    fallbackText = `*PEMBERITAHUAN RESMI PANITIA SEMARAK ALIYAH XIV 2026*\n\nYth. Bapak/Ibu ${props.registration.mentor_name || 'Pembina'} (${props.registration.school_name}),\n\nKami informasikan bahwa data pendaftaran delegasi cabang *${props.registration.competition_title}* dengan kode *${props.registration.reg_code}* telah *DIVERIFIKASI RESMI* dan dinyatakan *SAH* oleh panitia.\n\nTerima kasih.`;
+  } else if (templateKey === 'tpl_pay') {
+    fallbackText = `*KONFIRMASI PEMBAYARAN SEMARAK ALIYAH XIV 2026*\n\nYth. Bapak/Ibu ${props.registration.mentor_name || 'Pembina'} (${props.registration.school_name}),\n\nAlhamdulillah, pembayaran pendaftaran cabang *${props.registration.competition_title}* (Kode: *${props.registration.reg_code}*) sebesar *${formatRupiah(props.registration.total_fee)}* telah *TERVERIFIKASI LUNAS* di rekening panitia.\n\nTerima kasih atas partisipasinya.`;
+  } else {
+    fallbackText = `*CATATAN PANITIA SEMARAK ALIYAH XIV 2026*\n\nYth. Bapak/Ibu ${props.registration.mentor_name || 'Pembina'} (${props.registration.school_name}),\n\nTerkait berkas pendaftaran cabang *${props.registration.competition_title}* (Kode: *${props.registration.reg_code}*), mohon kesediaannya untuk memeriksa catatan berikut:\n\n"${verifyForm.verification_notes || 'Mohon melengkapi data berkas yang diperlukan.'}"\n\nTerima kasih.`;
+  }
+
+  const isCustomNote = templateKey === 'tpl_reject' || !['tpl_reg', 'tpl_pay', 'tpl_welcome'].includes(templateKey);
   isSendingWa.value = true;
-  router.post('/admin/wa/manual-notify', {
-    phone: props.registration.mentor_wa,
-    template: templateKey,
-    registration_id: props.registration.id,
-  }, {
-    preserveScroll: true,
-    onSuccess: () => {
-      isSendingWa.value = false;
-      toast.success('Notifikasi WhatsApp resmi berhasil dikirim ke pembina!');
-    },
-    onError: () => {
-      isSendingWa.value = false;
-      // Fallback: buka link WhatsApp Web langsung dengan template teks
-      let fallbackText = '';
-      if (templateKey === 'tpl_reg') {
-        fallbackText = `*PEMBERITAHUAN RESMI PANITIA SEMARAK ALIYAH XIV 2026*\n\nYth. Bapak/Ibu ${props.registration.mentor_name || 'Pembina'} (${props.registration.school_name}),\n\nKami informasikan bahwa data pendaftaran delegasi cabang *${props.registration.competition_title}* dengan kode *${props.registration.reg_code}* telah *DIVERIFIKASI RESMI* dan dinyatakan *SAH* oleh panitia.\n\nTerima kasih.`;
-      } else if (templateKey === 'tpl_pay') {
-        fallbackText = `*KONFIRMASI PEMBAYARAN SEMARAK ALIYAH XIV 2026*\n\nYth. Bapak/Ibu ${props.registration.mentor_name || 'Pembina'} (${props.registration.school_name}),\n\nAlhamdulillah, pembayaran pendaftaran cabang *${props.registration.competition_title}* (Kode: *${props.registration.reg_code}*) sebesar *${formatRupiah(props.registration.total_fee)}* telah *TERVERIFIKASI LUNAS* di rekening panitia.\n\nTerima kasih atas partisipasinya.`;
-      } else {
-        fallbackText = `*CATATAN PANITIA SEMARAK ALIYAH XIV 2026*\n\nYth. Bapak/Ibu ${props.registration.mentor_name || 'Pembina'} (${props.registration.school_name}),\n\nTerkait berkas pendaftaran cabang *${props.registration.competition_title}* (Kode: *${props.registration.reg_code}*), mohon kesediaannya untuk memeriksa catatan berikut:\n\n"${verifyForm.verification_notes || 'Mohon melengkapi data berkas yang diperlukan.'}"\n\nTerima kasih.`;
-      }
-      window.open(getWaChatUrl(props.registration.mentor_wa, fallbackText), '_blank');
-      toast.info('Membuka tautan WhatsApp Web...');
-    },
-    onFinish: () => {
-      isSendingWa.value = false;
+
+  try {
+    const res = await fetch('/admin/pengaturan/wa-gateway/send-manual', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+      },
+      body: JSON.stringify({
+        registration_id: props.registration.id,
+        message_type: isCustomNote ? 'custom' : templateKey,
+        custom_message: isCustomNote ? fallbackText : undefined,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      toast.success('Notifikasi WhatsApp resmi berhasil dikirim ke pembina!', 'Terkirim via OpenWA');
+      return;
     }
-  });
+    toast.error(data.message || 'Gateway OpenWA gagal mengirim pesan. Membuka WhatsApp Web...');
+    window.open(getWaChatUrl(props.registration.mentor_wa, fallbackText), '_blank');
+  } catch (err) {
+    toast.info('Membuka tautan WhatsApp Web (gateway sedang tidak dapat dijangkau)...');
+    window.open(getWaChatUrl(props.registration.mentor_wa, fallbackText), '_blank');
+  } finally {
+    isSendingWa.value = false;
+  }
 }
 </script>
 

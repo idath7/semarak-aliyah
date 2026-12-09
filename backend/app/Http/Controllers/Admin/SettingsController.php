@@ -10,6 +10,8 @@ use App\Models\Registration;
 use App\Services\WhatsAppService;
 use App\Services\SipresensiService;
 use Inertia\Inertia;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -329,8 +331,21 @@ class SettingsController extends Controller
         $settings['resolved_public_url'] = Setting::getPublicPortalUrl($request);
         $settings['resolved_admin_url'] = Setting::getAdminPortalUrl($request);
 
-        // Retrieve delivery logs with optional filter
-        $query = WaLog::latest();
+        $perPageInput = (int) $request->input('per_page', 20);
+        $perPage = in_array($perPageInput, [10, 20, 50], true) ? $perPageInput : 20;
+
+        // Query ringan tanpa kolom JSON response_data pada tampilan tabel
+        $query = WaLog::query()->select([
+            'id',
+            'phone',
+            'recipient_name',
+            'type',
+            'message',
+            'status',
+            'response_code',
+            'error_message',
+            'created_at',
+        ]);
 
         if ($request->filled('type') && $request->input('type') !== 'all') {
             $query->where('type', $request->input('type'));
@@ -341,57 +356,91 @@ class SettingsController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('phone', 'ilike', "%{$search}%")
-                  ->orWhere('recipient_name', 'ilike', "%{$search}%")
-                  ->orWhere('message', 'ilike', "%{$search}%");
+            $search = trim((string) $request->input('search'));
+            $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('phone', $likeOp, "%{$search}%")
+                    ->orWhere('recipient_name', $likeOp, "%{$search}%")
+                    ->orWhere('message', $likeOp, "%{$search}%");
             });
         }
 
-        $logs = $query->take(100)->get()->map(function ($log) {
+        $logs = $query->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->withQueryString()
+            ->through(function ($log) {
+                return [
+                    'id' => $log->id,
+                    'phone' => $log->phone,
+                    'recipient_name' => $log->recipient_name,
+                    'type' => $log->type,
+                    'message' => $log->message,
+                    'status' => $log->status,
+                    'response_code' => $log->response_code,
+                    'error_message' => $log->error_message,
+                    'created_at' => $log->created_at ? $log->created_at->format('d/m/Y H:i') : '-',
+                ];
+            });
+
+        $stats = Cache::remember(WhatsAppService::CACHE_KEY_LOG_STATS, now()->addSeconds(15), function () {
+            $row = DB::table('wa_logs')->selectRaw("
+                COUNT(*) as total_messages,
+                SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as success_messages,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed_messages,
+                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_messages
+            ")->first();
+
             return [
-                'id' => $log->id,
-                'phone' => $log->phone,
-                'recipient_name' => $log->recipient_name,
-                'type' => $log->type,
-                'message' => $log->message,
-                'status' => $log->status,
-                'response_code' => $log->response_code,
-                'response_data' => $log->response_data,
-                'error_message' => $log->error_message,
-                'created_at' => $log->created_at ? $log->created_at->format('d/m/Y H:i') : '-',
+                'total_messages' => (int) ($row->total_messages ?? 0),
+                'success_messages' => (int) ($row->success_messages ?? 0),
+                'failed_messages' => (int) ($row->failed_messages ?? 0),
+                'pending_messages' => (int) ($row->pending_messages ?? 0),
             ];
         });
 
-        $stats = [
-            'total_messages' => WaLog::count(),
-            'success_messages' => WaLog::where('status', 'success')->count(),
-            'failed_messages' => WaLog::where('status', 'failed')->count(),
-            'pending_messages' => WaLog::where('status', 'pending')->count(),
+        // Baca dari Redis cache (0 ms, tanpa memblokir request HTTP)
+        $sessions = WhatsAppService::getCachedSessions();
+        $groups = WhatsAppService::getCachedGroups();
+        $gatewayHealth = WhatsAppService::getGatewayHealthSnapshot();
+
+        $filters = [
+            'type' => (string) $request->input('type', 'all'),
+            'status' => (string) $request->input('status', 'all'),
+            'search' => (string) $request->input('search', ''),
+            'per_page' => $perPage,
         ];
 
-        $sessions = WhatsAppService::fetchSessions();
-        $groups = WhatsAppService::fetchGroups();
-
-        return Inertia::render('Admin/Settings/WaGateway', compact('settings', 'logs', 'stats', 'sessions', 'groups'));
+        return Inertia::render('Admin/Settings/WaGateway', compact(
+            'settings',
+            'logs',
+            'stats',
+            'sessions',
+            'groups',
+            'gatewayHealth',
+            'filters'
+        ));
     }
 
     public function fetchWaSessions(Request $request)
     {
-        $sessions = WhatsAppService::fetchSessions(true);
+        $force = $request->boolean('force', true);
+        $sessions = WhatsAppService::fetchSessions($force);
         return response()->json([
             'status' => 'success',
             'data' => $sessions,
+            'health' => WhatsAppService::getGatewayHealthSnapshot(),
         ]);
     }
 
     public function fetchWaGroups(Request $request)
     {
-        $groups = WhatsAppService::fetchGroups(null, true);
+        $force = $request->boolean('force', true);
+        $groups = WhatsAppService::fetchGroups(null, $force);
         return response()->json([
             'status' => 'success',
             'data' => $groups,
+            'health' => WhatsAppService::getGatewayHealthSnapshot(),
         ]);
     }
 
@@ -401,6 +450,8 @@ class SettingsController extends Controller
             'wa_gateway_enabled' => 'required|in:0,1',
             'wa_gateway_provider' => 'required|string|max:50',
             'wa_gateway_url' => 'required|string|max:255',
+            'wa_gateway_host_ip' => 'nullable|string|max:100',
+            'wa_gateway_internal_url' => 'nullable|string|max:255',
             'wa_api_key' => 'nullable|string|max:255',
             'wa_sender_session' => 'nullable|string|max:100',
             'wa_endpoint_send' => 'required|string|max:100',
@@ -408,6 +459,8 @@ class SettingsController extends Controller
             'wa_auth_header_type' => 'required|string|in:api_key,bearer,x_api_key',
             'wa_chat_id_format' => 'required|string|in:c_us,number',
             'wa_ssl_bypass' => 'nullable|in:0,1',
+            'wa_connect_timeout' => 'nullable|integer|min:1|max:15',
+            'wa_request_timeout' => 'nullable|integer|min:2|max:30',
             'wa_notify_new_registration' => 'required|in:0,1',
             'wa_notify_admin_new_registration' => 'required|in:0,1',
             'wa_admin_notification_numbers' => 'nullable|string|max:255',
@@ -423,15 +476,33 @@ class SettingsController extends Controller
         ]);
 
         foreach ($validated as $key => $value) {
-            Setting::set($key, (string)($value ?? ''));
+            Setting::set($key, (string) ($value ?? ''));
         }
+
+        WhatsAppService::clearCache();
 
         return redirect()->back()->with('success', 'Konfigurasi WhatsApp Gateway OpenWA berhasil disimpan.');
     }
 
     public function testWaConnection(Request $request)
     {
-        $result = WhatsAppService::testConnection();
+        $overrides = $request->only([
+            'wa_gateway_url',
+            'wa_gateway_host_ip',
+            'wa_gateway_internal_url',
+            'wa_api_key',
+            'wa_sender_session',
+            'wa_ssl_bypass',
+            'wa_auth_header_type',
+            'wa_endpoint_status',
+            'wa_connect_timeout',
+            'wa_request_timeout',
+        ]);
+
+        $filteredOverrides = array_filter($overrides, fn ($v) => $v !== null);
+        $result = WhatsAppService::testConnection(!empty($filteredOverrides) ? $filteredOverrides : null);
+        $result['health'] = WhatsAppService::getGatewayHealthSnapshot();
+
         return response()->json($result);
     }
 
@@ -478,6 +549,10 @@ class SettingsController extends Controller
             true
         );
 
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json($result, $result['success'] ? 200 : 422);
+        }
+
         if ($result['success']) {
             return redirect()->back()->with('success', "Pesan berhasil dikirim ulang ke {$log->phone}.");
         }
@@ -488,6 +563,7 @@ class SettingsController extends Controller
     public function clearWaLogs(Request $request)
     {
         WaLog::query()->delete();
+        Cache::forget(WhatsAppService::CACHE_KEY_LOG_STATS);
 
         if ($request->wantsJson() || $request->ajax()) {
             return response()->json([
@@ -504,6 +580,7 @@ class SettingsController extends Controller
         $log = WaLog::find($id);
         if ($log) {
             $log->delete();
+            Cache::forget(WhatsAppService::CACHE_KEY_LOG_STATS);
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => true,

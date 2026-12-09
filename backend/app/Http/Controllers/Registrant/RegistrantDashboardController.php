@@ -784,7 +784,7 @@ class RegistrantDashboardController extends Controller
                 . "Anda dapat masuk ke Portal Pendaftar untuk melengkapi nama delegasi dan mengunggah berkas menggunakan *kode OTP WhatsApp* ke nomor ini di:\n"
                 . "👉 {$loginUrl}\n\n"
                 . "Terima kasih,\n*Panitia Semarak Aliyah XIV 2026*";
-            WhatsAppService::sendMessage($assignedCleanPhone, $waMsg, 'delegation', $registration->assigned_name, true);
+            WhatsAppService::queueMessage($assignedCleanPhone, $waMsg, 'delegation', $registration->assigned_name, true);
         } catch (\Throwable $e) {
             Log::warning('Kirim WA penunjukan PIC gagal: ' . $e->getMessage());
         }
@@ -1279,7 +1279,7 @@ class RegistrantDashboardController extends Controller
             $user->save();
 
             try {
-                WhatsAppService::sendNewRegistrationNotification($registration);
+                WhatsAppService::queueNewRegistrationNotification($registration);
             } catch (\Throwable $e) {
                 Log::warning('Notifikasi WA gagal: ' . $e->getMessage());
             }
@@ -1650,7 +1650,7 @@ class RegistrantDashboardController extends Controller
         }
 
         try {
-            WhatsAppService::sendNewRegistrationNotification($registration);
+            WhatsAppService::queueNewRegistrationNotification($registration);
         } catch (\Throwable $e) {
             Log::warning('Notifikasi WA gagal: ' . $e->getMessage());
         }

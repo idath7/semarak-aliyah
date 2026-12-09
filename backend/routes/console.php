@@ -47,13 +47,20 @@ Artisan::command('app:update {--no-cache : Jangan optimasi cache produksi}', fun
         $this->comment('[4/5] Mode development: Melewati kompilasi cache.');
     }
 
-    // 5. Reload Octane Workers (Zero Downtime)
-    $this->comment('[5/5] Me-reload worker FrankenPHP Octane (Zero-Downtime Hot Reload)...');
+    // 5. Reload Octane Workers & Queue Workers (Zero Downtime)
+    $this->comment('[5/5] Me-reload worker FrankenPHP Octane & Queue Worker (Zero-Downtime Hot Reload)...');
     try {
         $this->call('octane:reload');
         $this->info('✓ Worker Octane berhasil dimuat ulang!');
     } catch (\Throwable $e) {
         $this->warn('! Peringatan saat me-reload Octane: ' . $e->getMessage());
+    }
+
+    try {
+        $this->call('queue:restart');
+        $this->info('✓ Sinyal restart Queue Worker dikirim!');
+    } catch (\Throwable $e) {
+        $this->warn('! Peringatan saat mengirim sinyal queue:restart: ' . $e->getMessage());
     }
 
     $this->info('======================================================================');
@@ -116,5 +123,36 @@ try {
     \Illuminate\Support\Facades\Schedule::command('backup:run')
         ->dailyAt('02:00')
         ->name('semarak:scheduled-backup-fallback');
+}
+
+/*
+|--------------------------------------------------------------------------
+| Manajemen Antrean & Pemeliharaan Log WhatsApp Gateway
+|--------------------------------------------------------------------------
+*/
+Artisan::command('wa:prune-logs {--days=30 : Hapus log WA yang lebih lama dari N hari}', function () {
+    $days = max(1, (int) $this->option('days'));
+    $deleted = \App\Models\WaLog::where('created_at', '<', now()->subDays($days))->delete();
+    \Illuminate\Support\Facades\Cache::forget(\App\Services\WhatsAppService::CACHE_KEY_LOG_STATS);
+    $this->info("Berhasil menghapus {$deleted} baris log WA yang berusia > {$days} hari.");
+})->purpose('Membersihkan log pengiriman WhatsApp lama agar query tetap ringan');
+
+try {
+    // Fallback otomatis: jalankan antrean WA lewat scheduler bila container semarak_queue_worker belum aktif
+    \Illuminate\Support\Facades\Schedule::command('queue:work redis --queue=whatsapp,default --stop-when-empty --max-time=45 --tries=3')
+        ->everyMinute()
+        ->when(function () {
+            return !\Illuminate\Support\Facades\Cache::has('semarak_queue_worker_heartbeat');
+        })
+        ->name('semarak:wa-queue-fallback')
+        ->withoutOverlapping(2);
+
+    // Pembersihan harian log WhatsApp > 30 hari
+    \Illuminate\Support\Facades\Schedule::command('wa:prune-logs --days=30')
+        ->dailyAt('03:15')
+        ->name('semarak:wa-prune-logs')
+        ->withoutOverlapping(10);
+} catch (\Throwable $e) {
+    // Abaikan kegagalan registrasi jadwal saat bootstrap awal / tanpa cache driver
 }
 

@@ -1155,9 +1155,9 @@ class PublicPortalController extends Controller
             \Illuminate\Support\Facades\Log::warning('Auto sync school error: ' . $e->getMessage());
         }
 
-        // Auto-send WhatsApp notification via OpenWA if enabled
+        // Auto-send WhatsApp notification asynchronously via OpenWA queue if enabled
         try {
-            \App\Services\WhatsAppService::sendNewRegistrationNotification($registration);
+            \App\Services\WhatsAppService::queueNewRegistrationNotification($registration);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Auto WA notification error: ' . $e->getMessage());
         }

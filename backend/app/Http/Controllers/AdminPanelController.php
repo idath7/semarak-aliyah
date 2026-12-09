@@ -1088,12 +1088,12 @@ class AdminPanelController extends Controller
                 ->update($updateData);
         }
 
-        // Auto-send WhatsApp verification notification via OpenWA if enabled
+        // Auto-send WhatsApp verification notification asynchronously via OpenWA queue if enabled
         try {
             if ($reg->wasChanged('payment_status') && in_array(strtolower((string)$reg->payment_status), ['terverifikasi', 'lunas', 'verified'])) {
-                \App\Services\WhatsAppService::sendVerificationNotification($reg, 'payment');
+                \App\Services\WhatsAppService::queueVerificationNotification($reg, 'payment');
             } elseif ($reg->wasChanged('registration_status') && in_array(strtolower((string)$reg->registration_status), ['terverifikasi', 'verified'])) {
-                \App\Services\WhatsAppService::sendVerificationNotification($reg, 'registration');
+                \App\Services\WhatsAppService::queueVerificationNotification($reg, 'registration');
             }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Auto WA verification notification error: ' . $e->getMessage());

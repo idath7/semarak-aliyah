@@ -300,35 +300,246 @@ class Setting extends Model
     }
 
     /**
-     * Dapatkan konfigurasi lengkap KOP Surat, Logo, Stempel, dan Penandatangan Invoice / Kwitansi.
+     * Normalisasi nilai tema invoice agar 'professional' (legacy) otomatis dipetakan ke 'business'.
+     */
+    public static function normalizeInvoiceTheme(?string $theme): string
+    {
+        $val = strtolower(trim((string) $theme));
+        if (in_array($val, ['business', 'professional'], true)) {
+            return 'business';
+        }
+        return 'formal';
+    }
+
+    /**
+     * Ambil daftar akun panitia aktif dari database (tabel users) untuk pilihan penandatangan invoice.
+     * Diurutkan dengan prioritas akun Bendahara / Keuangan di urutan teratas.
+     */
+    public static function getInvoiceCommitteeOptions(): array
+    {
+        try {
+            $users = User::with('roleRelation')
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'role', 'role_id', 'division', 'phone']);
+
+            $priorityMap = [
+                'bendahara' => 0,
+                'ketua_panitia' => 1,
+                'wakil_ketua_panitia' => 2,
+                'sekretaris' => 3,
+                'admin' => 4,
+                'super_admin' => 5,
+                'kesekretariatan' => 6,
+                'panitia' => 7,
+            ];
+
+            $mapped = $users->map(function (User $u) use ($priorityMap) {
+                $roleName = strtolower((string) ($u->role ?? ''));
+                $division = trim((string) ($u->division ?? ''));
+                $roleLabel = $u->roleRelation?->label
+                    ?: ucwords(str_replace('_', ' ', $roleName ?: 'Panitia'));
+                $isTreasurer = ($roleName === 'bendahara')
+                    || stripos($division, 'bendahara') !== false
+                    || stripos($division, 'keuangan') !== false
+                    || stripos($roleLabel, 'bendahara') !== false;
+
+                $rank = $isTreasurer ? -1 : ($priorityMap[$roleName] ?? 9);
+
+                return [
+                    'id' => (string) $u->id,
+                    'name' => $u->name,
+                    'role' => $roleName,
+                    'role_label' => $roleLabel,
+                    'division' => $division,
+                    'phone' => (string) ($u->phone ?? ''),
+                    'is_treasurer' => $isTreasurer,
+                    'sort_rank' => $rank,
+                ];
+            })->sortBy([
+                ['sort_rank', 'asc'],
+                ['name', 'asc'],
+            ])->values()->map(function (array $item) {
+                unset($item['sort_rank']);
+                return $item;
+            })->all();
+
+            return $mapped;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Dapatkan konfigurasi lengkap KOP Surat, Logo, Stempel, dan Penandatangan Invoice / Kwitansi
+     * yang tersinkronisasi langsung dengan database Profil Sekolah dan Data Panitia (users).
      */
     public static function getInvoiceConfig(): array
     {
+        $schoolName = trim((string) static::get('school_name', 'MA Unggulan Wahid Hasyim Balung'));
+        $schoolShortName = trim((string) static::get('school_short_name', $schoolName));
+        $eventEdition = trim((string) static::get('event_edition', 'XIV'));
+        $eventYear = trim((string) static::get('event_year', date('Y')));
+        $eventName = trim((string) static::get('event_name', "SEMARAK ALIYAH {$eventEdition} {$eventYear}"));
+        $schoolAddress = trim((string) static::get('school_address', 'Jl. Balung - Tutul No. 09 Balung Kidul, Kec. Balung, Kab. Jember, Jawa Timur 68161'));
+        $schoolCity = trim((string) static::get('school_city', 'Balung - Jember'));
+        $contactWa = trim((string) static::get('contact_wa', '0838 5007 0767'));
+        $contactEmail = trim((string) static::get('contact_email', 'semarak@ma-wh.sch.id'));
+        $schoolWebsite = trim((string) static::get('school_website', 'https://maswahas.sch.id'));
+
+        $cleanWebsiteHost = preg_replace('#^https?://#i', '', $schoolWebsite);
+        $defaultKopContact = trim("Website: {$cleanWebsiteHost} • Email: {$contactEmail} • Hotline WA: {$contactWa}");
+
+        // Sinkronisasi nama sekolah pada KOP dengan database school_name
+        $storedKopSchool = static::get('invoice_kop_school');
+        $kopSchool = ($storedKopSchool !== null && trim((string) $storedKopSchool) !== '')
+            ? trim((string) $storedKopSchool)
+            : $schoolName;
+        $legacyKopNames = [
+            'MADRASAH ALIYAH UNGGULAN WAHID HASYIM BALUNG',
+            'MA UNGGULAN WAHID HASYIM BALUNG',
+        ];
+        if (
+            in_array(strtoupper($kopSchool), $legacyKopNames, true)
+            && !in_array(strtoupper($schoolName), $legacyKopNames, true)
+        ) {
+            $kopSchool = $schoolName;
+        }
+
+        // Resolusi Penandatangan (Sinkronisasi langsung dengan tabel users panitia/bendahara)
+        $committeeUsers = static::getInvoiceCommitteeOptions();
+        $autoCandidate = $committeeUsers[0] ?? null;
+
+        $storedUserId = trim((string) static::get('invoice_treasurer_user_id', ''));
+        $storedTreasurerName = trim((string) static::get('treasurer_name', ''));
+        $legacyDummyName = 'M. Irfan Zidni, S.Pd.';
+
+        if ($storedUserId === '') {
+            if ($storedTreasurerName === '' || strcasecmp($storedTreasurerName, $legacyDummyName) === 0) {
+                $treasurerUserId = 'auto';
+            } else {
+                $treasurerUserId = 'custom';
+            }
+        } else {
+            $treasurerUserId = $storedUserId;
+        }
+
+        $resolvedTreasurerName = $storedTreasurerName;
+        $treasurerSource = 'custom';
+
+        if (ctype_digit($treasurerUserId)) {
+            $matchedUser = collect($committeeUsers)->firstWhere('id', $treasurerUserId);
+            if ($matchedUser) {
+                $resolvedTreasurerName = $matchedUser['name'];
+                $treasurerSource = 'database';
+            } else {
+                try {
+                    $dbUser = User::find((int) $treasurerUserId);
+                    if ($dbUser) {
+                        $resolvedTreasurerName = $dbUser->name;
+                        $treasurerSource = 'database';
+                    } else {
+                        $treasurerUserId = 'auto';
+                    }
+                } catch (\Throwable $e) {
+                    $treasurerUserId = 'auto';
+                }
+            }
+        }
+
+        if ($treasurerUserId === 'auto') {
+            if ($autoCandidate) {
+                $resolvedTreasurerName = $autoCandidate['name'];
+                $treasurerSource = 'database_auto';
+            } else {
+                $resolvedTreasurerName = ($storedTreasurerName !== '' && strcasecmp($storedTreasurerName, $legacyDummyName) !== 0)
+                    ? $storedTreasurerName
+                    : 'Bendahara Panitia';
+                $treasurerSource = 'fallback';
+            }
+        } elseif ($treasurerUserId === 'custom') {
+            $resolvedTreasurerName = $storedTreasurerName !== '' ? $storedTreasurerName : ($autoCandidate['name'] ?? 'Bendahara Panitia');
+            $treasurerSource = 'custom';
+        }
+
+        $storedTreasurerRole = trim((string) static::get('treasurer_role', ''));
+        $treasurerRole = $storedTreasurerRole !== '' ? $storedTreasurerRole : 'Bendahara Pelaksana';
+
+        $storedSubroleRaw = static::get('treasurer_subrole');
+        $treasurerSubroleRaw = ($storedSubroleRaw !== null)
+            ? trim((string) $storedSubroleRaw)
+            : "Panitia Pelaksana {nama_event}";
+        $treasurerSubrole = str_replace(
+            ['{nama_event}', '{nama_sekolah}', '{edisi}', '{tahun}'],
+            [$eventName, $schoolName, $eventEdition, $eventYear],
+            $treasurerSubroleRaw
+        );
+
+        // Resolusi Catatan Kaki (Footer) agar nama sekolah SELALU mengikuti database school_name
+        $defaultFooterTemplate = 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi {nama_event} — {nama_sekolah}.';
+        $legacyFooterExact = 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi Semarak Aliyah XIV MA Unggulan Wahid Hasyim Balung.';
+        $storedFooterRaw = trim((string) static::get('invoice_footer_note', ''));
+
+        if ($storedFooterRaw === '' || strcasecmp($storedFooterRaw, $legacyFooterExact) === 0) {
+            $footerNoteRaw = $defaultFooterTemplate;
+        } else {
+            $footerNoteRaw = $storedFooterRaw;
+            if (
+                str_starts_with($footerNoteRaw, 'Dokumen ini diterbitkan secara sah')
+                && stripos($footerNoteRaw, 'MA Unggulan Wahid Hasyim Balung') !== false
+                && strcasecmp($schoolName, 'MA Unggulan Wahid Hasyim Balung') !== 0
+            ) {
+                $footerNoteRaw = str_ireplace('MA Unggulan Wahid Hasyim Balung', '{nama_sekolah}', $footerNoteRaw);
+            }
+        }
+
+        $footerNoteResolved = str_replace(
+            ['{nama_sekolah}', '{nama_event}', '{edisi}', '{tahun}'],
+            [$schoolName, $eventName, $eventEdition, $eventYear],
+            $footerNoteRaw
+        );
+
         return [
+            'school_name' => $schoolName,
+            'school_short_name' => $schoolShortName,
+            'event_name' => $eventName,
+            'event_edition' => $eventEdition,
+            'event_year' => $eventYear,
+            'school_address' => $schoolAddress,
+            'school_city' => $schoolCity,
+            'contact_wa' => $contactWa,
+            'contact_email' => $contactEmail,
+            'school_website' => $schoolWebsite,
             'logo_left' => static::get('invoice_logo_left', '/assets/img/logo.png'),
             'logo_right' => static::get('invoice_logo_right', '/assets/img/logo.png'),
             'show_logo_right' => static::get('invoice_show_logo_right', '1') === '1',
-            'logo_size' => (int)static::get('invoice_logo_size', 68),
+            'logo_size' => (int) static::get('invoice_logo_size', 68),
             'kop_foundation' => static::get('invoice_kop_foundation', 'YAYASAN PONDOK PESANTREN WAHID HASYIM'),
-            'kop_committee' => static::get('invoice_kop_committee', 'PANITIA PELAKSANA SEMARAK ALIYAH XIV TAHUN 2026'),
-            'kop_school' => static::get('invoice_kop_school', 'MADRASAH ALIYAH UNGGULAN WAHID HASYIM BALUNG'),
+            'kop_committee' => static::get('invoice_kop_committee', 'PANITIA PELAKSANA ' . strtoupper($eventName)),
+            'kop_school' => $kopSchool,
             'kop_accreditation' => static::get('invoice_kop_accreditation', 'STATUS TERAKREDITASI "A" • NSM: 131235090014 • NPSN: 69941846'),
-            'kop_address' => static::get('invoice_kop_address', 'Jl. Balung - Tutul No. 09 Balung Kidul, Kec. Balung, Kab. Jember, Jawa Timur 68161'),
-            'kop_contact' => static::get('invoice_kop_contact', 'Website: semarak.ma-wh.sch.id • Email: semarak@ma-wh.sch.id • Hotline WA: 0838 5007 0767'),
+            'kop_address' => static::get('invoice_kop_address', $schoolAddress),
+            'kop_contact' => static::get('invoice_kop_contact', $defaultKopContact),
             'stamp_mode' => static::get('invoice_stamp_mode', 'digital'),
-            'stamp_top_text' => static::get('invoice_stamp_top_text', 'SEMARAK ALIYAH XIV'),
-            'stamp_bottom_text' => static::get('invoice_stamp_bottom_text', 'MA WAHID HASYIM'),
+            'stamp_top_text' => static::get('invoice_stamp_top_text', 'SEMARAK ALIYAH ' . strtoupper($eventEdition)),
+            'stamp_bottom_text' => static::get('invoice_stamp_bottom_text', strtoupper($schoolShortName)),
             'stamp_center_text' => static::get('invoice_stamp_center_text', '★'),
             'stamp_color' => static::get('invoice_stamp_color', '#2563eb'),
             'stamp_image' => static::get('invoice_stamp_image', ''),
-            'stamp_rotation' => (int)static::get('invoice_stamp_rotation', -8),
-            'sig_city' => static::get('invoice_sig_city', 'Balung - Jember'),
-            'treasurer_name' => static::get('treasurer_name', 'M. Irfan Zidni, S.Pd.'),
-            'treasurer_role' => static::get('treasurer_role', 'Bendahara Pelaksana'),
-            'treasurer_subrole' => static::get('treasurer_subrole', 'Semarak Aliyah XIV Tahun 2026'),
+            'stamp_rotation' => (int) static::get('invoice_stamp_rotation', -8),
+            'sig_city' => static::get('invoice_sig_city', $schoolCity ?: 'Balung - Jember'),
+            'treasurer_user_id' => $treasurerUserId,
+            'treasurer_source' => $treasurerSource,
+            'treasurer_auto_user_name' => $autoCandidate['name'] ?? null,
+            'treasurer_auto_user_role' => $autoCandidate['role_label'] ?? null,
+            'treasurer_name' => $resolvedTreasurerName,
+            'treasurer_role' => $treasurerRole,
+            'treasurer_subrole' => $treasurerSubrole,
+            'treasurer_subrole_raw' => $treasurerSubroleRaw,
             'signature_image' => static::get('treasurer_signature_image', ''),
-            'footer_note' => static::get('invoice_footer_note', 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi Semarak Aliyah XIV MA Unggulan Wahid Hasyim Balung.'),
-            'theme' => static::get('invoice_theme', 'formal'),
+            'footer_note' => $footerNoteResolved,
+            'footer_note_raw' => $footerNoteRaw,
+            'theme' => static::normalizeInvoiceTheme(static::get('invoice_theme', 'formal')),
             'theme_mode' => static::get('invoice_theme_mode', 'locked'),
             'stamp_type' => static::get('invoice_stamp_type', 'custom'),
         ];

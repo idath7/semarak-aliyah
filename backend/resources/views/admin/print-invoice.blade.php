@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="utf-8">
-    <title>{{ $defaultMode === 'receipt' ? 'Kwitansi Pembayaran' : 'Nota Invoice' }} - {{ $reg->reg_code }} | Semarak Aliyah XIV</title>
+    <title>{{ $defaultMode === 'receipt' ? 'Kwitansi Pembayaran' : 'Nota Invoice' }} - {{ $reg->reg_code }} | {{ $invoiceConfig['event_name'] ?? 'Semarak Aliyah XIV' }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" href="/assets/img/logo.png">
 
@@ -663,35 +663,38 @@
         }
 
         /* =========================================================================
-           TEMA 2: PROFESIONAL (MODERN CORPORATE & FINTECH SLEEK)
+           TEMA 2: BISNIS (MODERN CORPORATE & EXECUTIVE SLEEK)
            ========================================================================= */
         .pro-top-accent {
-            height: 5px;
-            background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 50%, #059669 100%);
-            border-radius: 4px 4px 0 0;
-            margin: -15mm -18mm 16px -18mm;
+            height: 4px;
+            background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 55%, #059669 100%);
+            border-radius: 3px 3px 0 0;
+            margin: -15mm -18mm 18px -18mm;
         }
 
         .pro-header {
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
-            padding-bottom: 14px;
-            border-bottom: 1.5px solid #e2e8f0;
-            gap: 16px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid #e2e8f0;
+            gap: 20px;
         }
 
         .pro-brand-wrap {
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             gap: 12px;
+            flex: 1;
+            min-width: 0;
         }
 
         .pro-brand-logo {
-            height: var(--logo-size, 64px);
+            height: var(--logo-size, 60px);
             width: auto;
-            max-width: 120px;
+            max-width: 112px;
             object-fit: contain;
+            flex-shrink: 0;
         }
 
         .pro-brand-content {
@@ -701,24 +704,25 @@
         }
 
         .pro-brand-title {
-            font-size: 13.5pt;
-            font-weight: 900;
+            font-size: 11.5pt;
+            font-weight: 700;
             color: #0f172a;
-            letter-spacing: -0.3px;
-            line-height: 1.15;
+            letter-spacing: 0.15px;
+            line-height: 1.2;
         }
 
         .pro-brand-school {
-            font-size: 9.5pt;
-            font-weight: 700;
-            color: #2563eb;
-            line-height: 1.2;
+            font-size: 9pt;
+            font-weight: 600;
+            color: #1d4ed8;
+            line-height: 1.25;
         }
 
         .pro-brand-details {
             font-size: 7.2pt;
+            font-weight: 400;
             color: #64748b;
-            line-height: 1.35;
+            line-height: 1.45;
             margin-top: 2px;
         }
 
@@ -727,79 +731,130 @@
             display: flex;
             flex-direction: column;
             align-items: flex-end;
-            gap: 4px;
+            gap: 6px;
+            flex-shrink: 0;
         }
 
         .pro-doc-type-badge {
-            font-size: 21pt;
-            font-weight: 900;
+            font-size: 16.5pt;
+            font-weight: 700;
             color: #0f172a;
-            letter-spacing: 1.5px;
-            line-height: 1;
+            letter-spacing: 2px;
+            line-height: 1.05;
             text-transform: uppercase;
         }
 
-        .pro-doc-num-pill {
+        .biz-doc-meta {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 3px;
+            padding-right: 10px;
+            border-right: 2.5px solid #2563eb;
+        }
+
+        .biz-doc-meta-row {
+            display: inline-flex;
+            align-items: baseline;
+            gap: 8px;
+            line-height: 1.3;
+        }
+
+        .biz-doc-meta-label {
+            font-size: 7pt;
+            font-weight: 500;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+
+        .biz-doc-meta-num {
+            font-size: 8.6pt;
+            font-weight: 600;
+            color: #1e3a8a;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0.35px;
+        }
+
+        .biz-doc-meta-val {
+            font-size: 8.1pt;
+            font-weight: 500;
+            color: #334155;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .biz-status-pill {
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            padding: 3px 8px;
-            background: #f1f5f9;
-            border: 1px solid #cbd5e1;
-            border-radius: 4px;
-            font-family: 'Courier New', Courier, monospace;
-            font-weight: 700;
-            font-size: 8.5pt;
-            color: #1e293b;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 7.2pt;
+            font-weight: 600;
+            letter-spacing: 0.45px;
+            text-transform: uppercase;
+            margin-top: 2px;
         }
 
-        .pro-doc-date {
-            font-size: 8pt;
-            color: #64748b;
-            font-weight: 500;
+        .biz-status-paid {
+            background-color: #ecfdf5;
+            color: #047857;
+            border: 1px solid #a7f3d0;
+        }
+
+        .biz-status-pending {
+            background-color: #fffbeb;
+            color: #b45309;
+            border: 1px solid #fde68a;
         }
 
         .pro-meta-section {
             display: grid;
             grid-template-columns: 1.2fr 0.8fr;
             gap: 14px;
-            margin: 14px 0 16px 0;
+            margin: 16px 0 16px 0;
         }
 
         .pro-card-box {
             background-color: #f8fafc;
             border: 1px solid #e2e8f0;
             border-radius: 8px;
-            padding: 12px 14px;
+            padding: 11px 14px;
         }
 
         .pro-card-label {
-            font-size: 7.2pt;
-            font-weight: 800;
+            font-size: 6.9pt;
+            font-weight: 600;
             color: #64748b;
             text-transform: uppercase;
-            letter-spacing: 0.8px;
-            margin-bottom: 6px;
+            letter-spacing: 0.7px;
+            margin-bottom: 5px;
             display: flex;
             align-items: center;
             gap: 5px;
         }
 
         .pro-client-school {
-            font-size: 11pt;
-            font-weight: 800;
+            font-size: 10.5pt;
+            font-weight: 700;
             color: #0f172a;
             margin-bottom: 4px;
             line-height: 1.25;
         }
 
         .pro-client-line {
-            font-size: 8.2pt;
-            color: #334155;
-            line-height: 1.4;
+            font-size: 8.1pt;
+            font-weight: 400;
+            color: #475569;
+            line-height: 1.45;
             display: flex;
             align-items: center;
-            gap: 5px;
+            gap: 6px;
+        }
+
+        .pro-client-line strong {
+            font-weight: 500;
+            color: #1e293b;
         }
 
         .pro-card-right-content {
@@ -813,7 +868,7 @@
         .pro-quick-info {
             display: flex;
             flex-direction: column;
-            gap: 5px;
+            gap: 6px;
             flex-grow: 1;
         }
 
@@ -822,14 +877,15 @@
             flex-direction: column;
         }
         .pro-quick-label {
-            font-size: 6.8pt;
-            font-weight: 700;
+            font-size: 6.7pt;
+            font-weight: 500;
             color: #64748b;
             text-transform: uppercase;
+            letter-spacing: 0.4px;
         }
         .pro-quick-val {
-            font-size: 8.5pt;
-            font-weight: 700;
+            font-size: 8.3pt;
+            font-weight: 600;
             color: #0f172a;
         }
 
@@ -839,37 +895,138 @@
             align-items: center;
             justify-content: center;
             background: #ffffff;
-            border: 1px solid #cbd5e1;
+            border: 1px solid #e2e8f0;
             border-radius: 6px;
             padding: 5px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
             flex-shrink: 0;
         }
 
         .pro-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 8.8pt;
-            margin-bottom: 12px;
+            font-size: 8.5pt;
+            font-weight: 400;
+            margin-bottom: 14px;
         }
 
         .pro-table thead th {
-            background-color: #f1f5f9;
-            color: #334155;
-            font-weight: 800;
-            font-size: 8pt;
+            background-color: #f8fafc;
+            color: #475569;
+            font-weight: 600;
+            font-size: 7.4pt;
             text-transform: uppercase;
-            letter-spacing: 0.5px;
-            padding: 8px 10px;
-            border-top: 1.5px solid #cbd5e1;
+            letter-spacing: 0.6px;
+            padding: 9px 10px;
+            border-top: 1px solid #cbd5e1;
             border-bottom: 1.5px solid #cbd5e1;
         }
 
         .pro-table tbody td {
-            padding: 10px 10px;
-            border-bottom: 1px solid #f1f5f9;
+            padding: 12px 10px;
+            border-bottom: 1px solid #e2e8f0;
+            color: #334155;
+            font-weight: 400;
+            vertical-align: top;
+        }
+
+        .biz-item-title {
+            font-size: 9pt;
+            font-weight: 600;
+            color: #0f172a;
+            line-height: 1.3;
+        }
+
+        .biz-item-sub {
+            font-size: 7.3pt;
+            font-weight: 400;
+            color: #64748b;
+            margin-top: 3px;
+        }
+
+        .biz-scheme-pill {
+            display: inline-block;
+            padding: 2px 8px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            font-weight: 500;
+            font-size: 7.5pt;
+            color: #475569;
+        }
+
+        .biz-delegate-list {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .biz-delegate-summary {
+            font-size: 6.9pt;
+            font-weight: 500;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            margin-bottom: 4px;
+        }
+
+        .biz-delegate-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 3.5px 0;
+            border-bottom: 1px dashed #e2e8f0;
+            line-height: 1.35;
+        }
+
+        .biz-delegate-row:first-of-type {
+            padding-top: 0;
+        }
+
+        .biz-delegate-row:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .biz-delegate-name-wrap {
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+            min-width: 0;
+        }
+
+        .biz-delegate-idx {
+            font-size: 7.2pt;
+            font-weight: 400;
+            color: #94a3b8;
+            font-variant-numeric: tabular-nums;
+            flex-shrink: 0;
+        }
+
+        .biz-delegate-name {
+            font-size: 8.2pt;
+            font-weight: 500;
             color: #1e293b;
-            vertical-align: middle;
+        }
+
+        .biz-delegate-grade {
+            font-size: 7pt;
+            font-weight: 400;
+            color: #475569;
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            padding: 1px 6px;
+            border-radius: 4px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .biz-amount-cell {
+            text-align: right;
+            font-weight: 600;
+            font-size: 9.2pt;
+            color: #0f172a;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
         }
 
         .pro-summary-split {
@@ -881,21 +1038,21 @@
         }
 
         .pro-terbilang-card {
-            background-color: #eff6ff;
-            border: 1px solid #bfdbfe;
-            border-left: 3.5px solid #2563eb;
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-left: 3px solid #2563eb;
             border-radius: 6px;
             padding: 10px 12px;
             font-size: 8pt;
         }
 
         .pro-terbilang-title {
-            font-weight: 800;
+            font-weight: 600;
             color: #1e40af;
-            font-size: 7.2pt;
+            font-size: 7pt;
             text-transform: uppercase;
             letter-spacing: 0.5px;
-            margin-bottom: 2px;
+            margin-bottom: 3px;
             display: flex;
             align-items: center;
             gap: 4px;
@@ -903,9 +1060,9 @@
 
         .pro-terbilang-quote {
             font-style: italic;
-            font-weight: 600;
-            color: #1e3a8a;
-            line-height: 1.35;
+            font-weight: 500;
+            color: #1e293b;
+            line-height: 1.4;
         }
 
         .pro-calculation-card {
@@ -919,8 +1076,15 @@
             display: flex;
             justify-content: space-between;
             font-size: 8pt;
+            font-weight: 400;
             color: #475569;
             padding: 3px 0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .pro-calc-row span:last-child {
+            font-weight: 500;
+            color: #1e293b;
         }
 
         .pro-calc-total-box {
@@ -929,76 +1093,180 @@
             align-items: center;
             padding: 8px 12px;
             background-color: #ecfdf5;
-            border: 1.5px solid #10b981;
+            border: 1px solid #a7f3d0;
             color: #065f46;
             border-radius: 6px;
             margin-top: 6px;
         }
 
         .pro-total-val {
-            font-size: 12pt;
-            font-weight: 900;
+            font-size: 11.2pt;
+            font-weight: 700;
             color: #047857;
-            letter-spacing: 0.3px;
+            letter-spacing: 0.2px;
+            font-variant-numeric: tabular-nums;
         }
 
         .pro-payment-box {
             background-color: #f0fdf4;
             border: 1px solid #bbf7d0;
-            border-left: 3.5px solid #10b981;
+            border-left: 3px solid #10b981;
             border-radius: 6px;
             padding: 9px 12px;
             font-size: 8pt;
             margin-bottom: 14px;
         }
 
-        .pro-signatures {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-            margin-top: 8px;
-            padding: 0 10px;
+        .biz-bottom-block {
+            margin-top: auto;
+            padding-top: 12px;
         }
 
-        .pro-sig-item {
-            width: 220px;
+        .biz-signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 36px;
+            align-items: end;
+            padding: 8px 10px 0 10px;
+        }
+
+        .biz-sig-col {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
             text-align: center;
             position: relative;
         }
 
-        .pro-sig-title {
-            font-size: 8pt;
-            font-weight: 700;
-            color: #475569;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-bottom: 55px;
-        }
-
-        .pro-sig-name {
-            font-size: 9.2pt;
-            font-weight: 800;
-            color: #0f172a;
-            border-bottom: 1px solid #cbd5e1;
-            display: inline-block;
-            padding-bottom: 2px;
+        .biz-sig-date {
+            font-size: 7.5pt;
+            font-weight: 400;
+            color: #64748b;
+            min-height: 15px;
             margin-bottom: 2px;
         }
 
-        .pro-sig-role {
-            font-size: 7.5pt;
-            color: #64748b;
+        .biz-sig-role-top {
+            font-size: 8.2pt;
+            font-weight: 600;
+            color: #334155;
+            letter-spacing: 0.1px;
+            margin-bottom: 4px;
         }
 
-        .pro-footer-row {
-            margin-top: 14px;
-            padding-top: 8px;
+        .biz-sig-stage {
+            height: 62px;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .biz-sig-stage .stamp-official {
+            top: 50%;
+            left: 50%;
+            transform: translate(-105%, -52%) rotate(var(--stamp-rotation, -8deg));
+            width: 72px;
+            height: 72px;
+        }
+
+        .biz-sig-stage .stamp-inner-circle {
+            width: 62px;
+            height: 62px;
+        }
+
+        .biz-sig-stage .stamp-image-official {
+            top: 50%;
+            left: 50%;
+            transform: translate(-105%, -52%) rotate(var(--stamp-rotation, -8deg));
+            width: 74px;
+            height: 74px;
+        }
+
+        .biz-sig-stage .sig-image-layer {
+            position: relative;
+            top: auto;
+            left: auto;
+            height: 46px;
+            max-width: 140px;
+            object-fit: contain;
+        }
+
+        .biz-sig-name {
+            font-size: 9pt;
+            font-weight: 600;
+            color: #0f172a;
+            border-bottom: 1px solid #cbd5e1;
+            display: inline-block;
+            padding: 0 14px 3px 14px;
+            min-width: 170px;
+            position: relative;
+            z-index: 3;
+        }
+
+        .biz-sig-subrole {
+            font-size: 7.4pt;
+            font-weight: 400;
+            color: #64748b;
+            margin-top: 3px;
+            position: relative;
+            z-index: 3;
+        }
+
+        .biz-footer {
+            margin-top: 18px;
+            padding-top: 10px;
             border-top: 1px solid #e2e8f0;
             display: flex;
             justify-content: space-between;
+            align-items: flex-end;
+            gap: 20px;
+        }
+
+        .biz-footer-left {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .biz-footer-school {
+            display: flex;
             align-items: center;
+            flex-wrap: wrap;
+            gap: 5px;
+            font-size: 7.4pt;
+            font-weight: 600;
+            color: #1e293b;
+            margin-bottom: 2px;
+        }
+
+        .biz-footer-note {
             font-size: 6.8pt;
+            font-weight: 400;
             color: #64748b;
+            line-height: 1.45;
+        }
+
+        .biz-footer-right {
+            flex-shrink: 0;
+            text-align: right;
+            padding-left: 12px;
+            border-left: 1px solid #e2e8f0;
+        }
+
+        .biz-footer-docid {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 6.9pt;
+            font-weight: 600;
+            color: #334155;
+            letter-spacing: 0.2px;
+        }
+
+        .biz-footer-time {
+            font-size: 6.5pt;
+            font-weight: 400;
+            color: #94a3b8;
+            margin-top: 1px;
         }
 
         /* Dropdown Unduh Dokumen */
@@ -1280,10 +1548,20 @@
             ? (Route::has('pendaftar.invoice.print') ? route('pendaftar.invoice.print', ['id' => $reg->id]) : url('/pendaftar/invoice/' . $reg->id))
             : (Route::has('admin.invoice.print') ? route('admin.invoice.print', ['id' => $reg->id]) : url('/admin/invoice/' . $reg->id)));
 
+        $eventEdition = $invoiceConfig['event_edition'] ?? 'XIV';
+        $eventYear = $invoiceConfig['event_year'] ?? date('Y');
+        $eventName = $invoiceConfig['event_name'] ?? "SEMARAK ALIYAH {$eventEdition} {$eventYear}";
+        $dbSchoolName = $invoiceConfig['school_name'] ?? ($invoiceConfig['kop_school'] ?? 'MA Unggulan Wahid Hasyim Balung');
+        $normalizedTheme = \App\Models\Setting::normalizeInvoiceTheme($defaultTheme ?? ($invoiceConfig['theme'] ?? 'formal'));
+        $defaultTheme = $normalizedTheme;
+
         $clientConfigData = [
-            'defaultTheme' => $defaultTheme ?? 'formal',
+            'defaultTheme' => $defaultTheme,
             'defaultMode' => $defaultMode ?? 'invoice',
             'regCode' => (string) ($reg->reg_code ?? ''),
+            'eventEdition' => (string) $eventEdition,
+            'eventYear' => (string) $eventYear,
+            'eventName' => (string) $eventName,
             'schoolName' => (string) ($reg->school_name ?? 'Kontingen'),
             'competitionTitle' => (string) ($reg->competition_title ?? '-'),
             'invoicePrintUrl' => $invoicePrintUrl,
@@ -1316,17 +1594,17 @@
             </button>
             <button 
                 type="button" 
-                class="toolbar-btn {{ $defaultTheme === 'professional' ? 'btn-active' : '' }}" 
-                id="btn-theme-professional"
-                onclick="setTheme('professional')"
-                title="Beralih ke Desain Profesional (Modern Corporate Sleek)"
+                class="toolbar-btn {{ $defaultTheme === 'business' ? 'btn-active' : '' }}" 
+                id="btn-theme-business"
+                onclick="setTheme('business')"
+                title="Beralih ke Desain Bisnis (Modern Corporate & Elegan)"
             >
-                <i class="ri-briefcase-4-line text-warning"></i> Tema Profesional
+                <i class="ri-briefcase-4-line text-warning"></i> Tema Bisnis
             </button>
             @else
             <div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-weight: 600; color: #334155;">
                 <i class="ri-lock-2-fill" style="color: #2563eb; font-size: 13px;"></i>
-                <span>Tema Ditetapkan: <strong style="color: #0f172a;">{{ $defaultTheme === 'professional' ? 'Profesional' : 'Formal' }}</strong></span>
+                <span>Tema Ditetapkan: <strong style="color: #0f172a;">{{ $defaultTheme === 'business' ? 'Bisnis' : 'Formal' }}</strong></span>
             </div>
             @endif
             <span style="color: #94a3b8; font-size: 13px;">|</span>
@@ -1371,7 +1649,7 @@
                     <input type="checkbox" id="chk-stamp" checked onchange="toggleStamp(this.checked)">
                     <span>Stempel</span>
                 </label>
-                <label class="toggle-switch-wrap" title="Tampilkan cap tanda lunas">
+                <label class="toggle-switch-wrap {{ $defaultTheme === 'business' ? 'd-none' : '' }}" id="wrap-chk-lunas-stamp" title="Tampilkan cap tanda lunas (khusus Tema Formal)">
                     <input type="checkbox" id="chk-lunas-stamp" checked onchange="toggleLunasStamp(this.checked)">
                     <span>Cap LUNAS</span>
                 </label>
@@ -1470,7 +1748,7 @@
                             {{ $defaultMode === 'receipt' ? 'KWITANSI TANDA TERIMA PEMBAYARAN RESMI' : 'NOTA TAGIHAN BIAYA PENDAFTARAN' }}
                         </h2>
                         <div class="doc-number" id="rendered-doc-number">
-                            {{ $defaultMode === 'receipt' ? 'Nomor Kwitansi: KW/SA-XIV/2026/' . $reg->reg_code : 'Nomor Invoice: INV/SA-XIV/2026/' . $reg->reg_code }}
+                            {{ $defaultMode === 'receipt' ? "Nomor Kwitansi: KW/SA-{$eventEdition}/{$eventYear}/" . $reg->reg_code : "Nomor Invoice: INV/SA-{$eventEdition}/{$eventYear}/" . $reg->reg_code }}
                         </div>
                     </div>
 
@@ -1607,7 +1885,7 @@
                             <i class="ri-bank-card-line"></i> Instruksi & Rekening Pembayaran Resmi Panitia
                         </div>
                         <div>
-                            Silakan melakukan pembayaran sesuai nominal di atas ke salah satu rekening resmi Panitia Semarak Aliyah XIV berikut:
+                            Silakan melakukan pembayaran sesuai nominal di atas ke salah satu rekening resmi Panitia {{ $eventName }} berikut:
                         </div>
                         <div class="bank-accounts-grid">
                             @if(!empty($bankAccounts))
@@ -1697,10 +1975,10 @@
                     <!-- CATATAN KAKI RESMI -->
                     <div class="document-footnote">
                         <span>
-                            {{ $invoiceConfig['footer_note'] ?? 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi Semarak Aliyah XIV MA Unggulan Wahid Hasyim Balung.' }}
+                            {{ $invoiceConfig['footer_note'] }}
                         </span>
                         <span class="doc-watermark">
-                            ID: SA-XIV/{{ $reg->reg_code }}/{{ date('YmdHi') }}
+                            ID: SA-{{ $eventEdition }}/{{ $reg->reg_code }}/{{ date('YmdHi') }}
                         </span>
                     </div>
                 </div>
@@ -1708,23 +1986,23 @@
 
 
             <!-- =========================================================================
-                 2. TEMA PROFESIONAL WRAPPER (MODERN CORPORATE & FINTECH SLEEK)
+                 2. TEMA BISNIS WRAPPER (MODERN CORPORATE & EXECUTIVE SLEEK)
                  ========================================================================= -->
-            <div id="theme-professional-wrapper" class="{{ $defaultTheme === 'professional' ? '' : 'd-none' }}">
+            <div id="theme-business-wrapper" class="{{ $defaultTheme === 'business' ? '' : 'd-none' }}" style="display: flex; flex-direction: column; flex: 1; justify-content: space-between;">
                 <div>
                     <!-- Top Accent Bar -->
                     <div class="pro-top-accent"></div>
 
-                    <!-- Modern Header Section -->
+                    <!-- Modern Business Header Section -->
                     <div class="pro-header">
                         <div class="pro-brand-wrap">
                             <img src="{{ $invoiceConfig['logo_left'] ?? '/assets/img/logo.png' }}" alt="Logo Instansi" class="pro-brand-logo" />
                             <div class="pro-brand-content">
-                                <div class="pro-brand-title">SEMARAK ALIYAH XIV</div>
-                                <div class="pro-brand-school">{{ $invoiceConfig['kop_school'] ?? 'MA Unggulan Wahid Hasyim Balung' }}</div>
+                                <div class="pro-brand-title">{{ $eventName }}</div>
+                                <div class="pro-brand-school">{{ $invoiceConfig['kop_school'] ?: $dbSchoolName }}</div>
                                 <div class="pro-brand-details">
-                                    {{ $invoiceConfig['kop_address'] ?? 'Jl. Balung - Tutul No. 09 Balung Kidul, Jember' }}<br>
-                                    {{ $invoiceConfig['kop_contact'] ?? 'semarak.ma-wh.sch.id • WA: 0838 5007 0767' }}
+                                    {{ $invoiceConfig['kop_address'] ?: $invoiceConfig['school_address'] }}<br>
+                                    {{ $invoiceConfig['kop_contact'] }}
                                 </div>
                             </div>
                         </div>
@@ -1733,17 +2011,23 @@
                             <div class="pro-doc-type-badge" id="pro-rendered-doc-title">
                                 {{ $defaultMode === 'receipt' ? 'KWITANSI' : 'INVOICE' }}
                             </div>
-                            <div class="pro-doc-num-pill" id="pro-rendered-doc-number">
-                                <i class="ri-hashtag text-primary"></i> {{ $defaultMode === 'receipt' ? 'KW/SA-XIV/2026/' . $reg->reg_code : 'INV/SA-XIV/2026/' . $reg->reg_code }}
-                            </div>
-                            <div class="pro-doc-date">
-                                Tanggal: <strong>{{ $reg->created_at ? $reg->created_at->format('d/m/Y') : date('d/m/Y') }}</strong>
+                            <div class="biz-doc-meta">
+                                <div class="biz-doc-meta-row">
+                                    <span class="biz-doc-meta-label" id="pro-rendered-num-label">{{ $defaultMode === 'receipt' ? 'No. Kwitansi' : 'No. Invoice' }}</span>
+                                    <span class="biz-doc-meta-num" id="pro-rendered-doc-number">
+                                        {{ $defaultMode === 'receipt' ? "KW/SA-{$eventEdition}/{$eventYear}/{$reg->reg_code}" : "INV/SA-{$eventEdition}/{$eventYear}/{$reg->reg_code}" }}
+                                    </span>
+                                </div>
+                                <div class="biz-doc-meta-row">
+                                    <span class="biz-doc-meta-label">Tanggal</span>
+                                    <span class="biz-doc-meta-val">{{ $reg->created_at ? $reg->created_at->format('d/m/Y') : date('d/m/Y') }}</span>
+                                </div>
                             </div>
                             <div id="pro-rendered-status-badge">
                                 @if($isPaid)
-                                    <span class="status-badge-stamp status-badge-paid"><i class="ri-checkbox-circle-fill me-0.5"></i> LUNAS / TERVERIFIKASI</span>
+                                    <span class="biz-status-pill biz-status-paid"><i class="ri-checkbox-circle-fill"></i> LUNAS • TERVERIFIKASI</span>
                                 @else
-                                    <span class="status-badge-stamp status-badge-pending"><i class="ri-time-fill me-0.5"></i> MENUNGGU PEMBAYARAN</span>
+                                    <span class="biz-status-pill biz-status-pending"><i class="ri-time-fill"></i> MENUNGGU PEMBAYARAN</span>
                                 @endif
                             </div>
                         </div>
@@ -1770,7 +2054,7 @@
                             </div>
                             <div class="pro-client-line">
                                 <i class="ri-award-line text-primary"></i>
-                                <span>Skema: <span class="badge bg-primary-subtle text-primary fw-bold">{{ $reg->package_type ?: 'Reguler (Satuan)' }}</span></span>
+                                <span>Skema: <span class="biz-scheme-pill">{{ $reg->package_type ?: 'Reguler (Satuan)' }}</span></span>
                             </div>
                         </div>
 
@@ -1779,16 +2063,16 @@
                             <div class="pro-card-right-content">
                                 <div class="pro-quick-info">
                                     <div class="pro-quick-row">
-                                        <span class="pro-quick-label">Kode Registrasi:</span>
+                                        <span class="pro-quick-label">Kode Registrasi</span>
                                         <span class="pro-quick-val font-monospace" style="color: #047857;">{{ $reg->reg_code }}</span>
                                     </div>
                                     <div class="pro-quick-row">
-                                        <span class="pro-quick-label">Metode Pembayaran:</span>
+                                        <span class="pro-quick-label">Metode Pembayaran</span>
                                         <span class="pro-quick-val">{{ $reg->payment_method ?: 'Transfer Bank / Online' }}</span>
                                     </div>
                                     <div class="pro-quick-row">
-                                        <span class="pro-quick-label">Verifikasi Legalitas:</span>
-                                        <span style="font-size: 7.2pt; color: #64748b;">Dokumen Otentik Sistem</span>
+                                        <span class="pro-quick-label">Verifikasi Legalitas</span>
+                                        <span style="font-size: 7.2pt; font-weight: 400; color: #64748b;">Dokumen Otentik Sistem</span>
                                     </div>
                                 </div>
 
@@ -1802,53 +2086,59 @@
                         </div>
                     </div>
 
-                    <!-- Modern Professional Item Table -->
+                    <!-- Modern Business Item Table -->
                     <table class="pro-table">
                         <thead>
                             <tr>
-                                <th style="width: 35px; text-align: center;">#</th>
-                                <th style="text-align: left;">Layanan / Cabang Lomba</th>
-                                <th style="width: 140px; text-align: center;">Skema</th>
+                                <th style="width: 34px; text-align: center;">#</th>
+                                <th style="width: 28%; text-align: left;">Layanan / Cabang Lomba</th>
+                                <th style="width: 120px; text-align: center;">Skema</th>
                                 <th style="text-align: left;">Rincian Delegasi</th>
-                                <th style="width: 125px; text-align: right;">Biaya</th>
+                                <th style="width: 118px; text-align: right;">Biaya</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr>
-                                <td style="text-align: center; color: #64748b;">1</td>
+                                <td style="text-align: center; color: #94a3b8;">1</td>
                                 <td>
-                                    <strong style="color: #0f172a; font-size: 9.5pt;">{{ $reg->competition_title ?: 'Pendaftaran Cabang Lomba' }}</strong>
-                                    <div style="font-size: 7.5pt; color: #64748b; margin-top: 1px;">
-                                        Nomor Unik: {{ $reg->reg_code }}
+                                    <div class="biz-item-title">{{ $reg->competition_title ?: 'Pendaftaran Cabang Lomba' }}</div>
+                                    <div class="biz-item-sub">
+                                        Kode Registrasi: {{ $reg->reg_code }}
                                     </div>
                                 </td>
                                 <td style="text-align: center;">
-                                    <span style="display: inline-block; padding: 2px 8px; background: #f1f5f9; border-radius: 4px; font-weight: 600; font-size: 8pt; color: #334155;">
+                                    <span class="biz-scheme-pill">
                                         {{ $reg->package_type ?: 'Reguler (Satuan)' }}
                                     </span>
                                 </td>
                                 <td>
                                     @php $cleanDelegates = $reg->clean_delegates; @endphp
                                     @if(!empty($cleanDelegates))
-                                        <div style="display: flex; flex-direction: column; gap: 3px;">
+                                        <div class="biz-delegate-list">
+                                            @if(count($cleanDelegates) > 1)
+                                                <div class="biz-delegate-summary">{{ count($cleanDelegates) }} Peserta Terdaftar</div>
+                                            @endif
                                             @foreach($cleanDelegates as $dIdx => $del)
-                                                <div style="font-size: 8.2pt; line-height: 1.3;">
-                                                    <span style="font-weight: 600; color: #1e293b;">{{ count($cleanDelegates) > 1 ? ($dIdx + 1) . '. ' : '' }}{{ $del['name'] }}</span>
+                                                <div class="biz-delegate-row">
+                                                    <div class="biz-delegate-name-wrap">
+                                                        @if(count($cleanDelegates) > 1)
+                                                            <span class="biz-delegate-idx">{{ str_pad((string) ($dIdx + 1), 2, '0', STR_PAD_LEFT) }}.</span>
+                                                        @endif
+                                                        <span class="biz-delegate-name">{{ $del['name'] }}</span>
+                                                    </div>
                                                     @if(!empty($del['grade']) && $del['grade'] !== '-')
-                                                        <span style="color: #475569; font-size: 7.5pt; background-color: #f1f5f9; border: 1px solid #e2e8f0; padding: 1px 5px; border-radius: 3px; margin-left: 3px; font-weight: 500;">
-                                                            {{ $del['grade'] }}
-                                                        </span>
+                                                        <span class="biz-delegate-grade">{{ $del['grade'] }}</span>
                                                     @endif
                                                 </div>
                                             @endforeach
                                         </div>
                                     @elseif($reg->participants_names)
-                                        <div style="font-size: 8.2pt; color: #1e293b;">{{ $reg->participants_names }}</div>
+                                        <div style="font-size: 8.2pt; font-weight: 400; color: #334155; line-height: 1.45;">{{ $reg->participants_names }}</div>
                                     @else
-                                        <span style="color: #94a3b8; font-style: italic; font-size: 8pt;">Data delegasi tercatat di sistem</span>
+                                        <span style="color: #94a3b8; font-style: italic; font-size: 7.8pt;">Data delegasi tercatat di sistem</span>
                                     @endif
                                 </td>
-                                <td style="text-align: right; font-weight: 800; font-size: 9.5pt; color: #0f172a;">
+                                <td class="biz-amount-cell">
                                     Rp {{ number_format((int) $reg->total_fee, 0, ',', '.') }}
                                 </td>
                             </tr>
@@ -1860,10 +2150,10 @@
                         <!-- Left: Terbilang Card -->
                         <div class="pro-terbilang-card">
                             <div class="pro-terbilang-title">
-                                <i class="ri-chat-quote-line"></i> Terbilang Pembayaran:
+                                <i class="ri-chat-quote-line"></i> Terbilang Pembayaran
                             </div>
                             <div class="pro-terbilang-quote">
-                                "# {{ $terbilang }} Rupiah #"
+                                # {{ $terbilang }} Rupiah #
                             </div>
                         </div>
 
@@ -1871,14 +2161,14 @@
                         <div class="pro-calculation-card">
                             <div class="pro-calc-row">
                                 <span>Subtotal Biaya</span>
-                                <span class="fw-semibold">Rp {{ number_format((int) $reg->total_fee, 0, ',', '.') }}</span>
+                                <span>Rp {{ number_format((int) $reg->total_fee, 0, ',', '.') }}</span>
                             </div>
                             <div class="pro-calc-row">
                                 <span>Biaya Layanan &amp; Admin</span>
-                                <span class="fw-semibold" style="color: #059669;">Rp 0 (Gratis)</span>
+                                <span style="color: #059669;">Rp 0 (Gratis)</span>
                             </div>
                             <div class="pro-calc-total-box">
-                                <span style="font-size: 8.5pt; font-weight: 700; text-transform: uppercase;">Total Akhir</span>
+                                <span style="font-size: 8pt; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px;">Total Akhir</span>
                                 <span class="pro-total-val">Rp {{ number_format((int) $reg->total_fee, 0, ',', '.') }}</span>
                             </div>
                         </div>
@@ -1886,7 +2176,7 @@
 
                     <!-- Payment Information (Invoice Mode Only) -->
                     <div class="pro-payment-box {{ $defaultMode === 'receipt' ? 'd-none' : '' }}" id="pro-payment-instructions-box">
-                        <div style="font-weight: 800; color: #065f46; font-size: 8.5pt; margin-bottom: 4px; display: flex; align-items: center; gap: 5px;">
+                        <div style="font-weight: 600; color: #065f46; font-size: 8.3pt; margin-bottom: 4px; display: flex; align-items: center; gap: 5px;">
                             <i class="ri-bank-card-2-line"></i> Rekening Pembayaran Resmi Panitia
                         </div>
                         <div style="color: #064e3b; font-size: 7.8pt; margin-bottom: 6px;">
@@ -1898,14 +2188,14 @@
                                     <div class="bank-card" style="border: 1px solid #a7f3d0; background: #ffffff;">
                                         <div class="bank-name">{{ $acc['bank_name'] ?? 'Bank' }}</div>
                                         <div class="bank-acc" style="color: #065f46;">{{ $acc['account_number'] ?? '-' }}</div>
-                                        <div class="bank-holder">a.n {{ $acc['account_holder'] ?? 'Panitia Semarak Aliyah' }}</div>
+                                        <div class="bank-holder">a.n {{ $acc['account_holder'] ?? 'Panitia ' . $eventName }}</div>
                                     </div>
                                 @endforeach
                             @else
                                 <div class="bank-card" style="border: 1px solid #a7f3d0; background: #ffffff;">
                                     <div class="bank-name">Rekening Panitia</div>
-                                    <div class="bank-acc" style="color: #065f46; font-size: 8pt;">(Hubungi Bendahara)</div>
-                                    <div class="bank-holder">Panitia Semarak Aliyah</div>
+                                    <div class="bank-acc" style="color: #065f46; font-size: 8pt;">(Hubungi {{ $invoiceConfig['treasurer_role'] ?: 'Bendahara Pelaksana' }})</div>
+                                    <div class="bank-holder">Panitia {{ $eventName }}</div>
                                 </div>
                             @endif
                         </div>
@@ -1915,77 +2205,86 @@
                     </div>
                 </div>
 
-                <!-- Signatures Section Professional -->
-                <div>
-                    <div class="pro-signatures">
+                <!-- Bottom Signatures & Executive Footer (Tema Bisnis — Tanpa Cap LUNAS) -->
+                <div class="biz-bottom-block">
+                    <div class="biz-signatures">
                         <!-- Left: Pembina / Kontingen -->
-                        <div class="pro-sig-item">
-                            <div class="pro-sig-title" id="pro-sig-title-payer">
-                                {{ $defaultMode === 'receipt' ? 'Penyetor / Pembina Kontingen,' : 'Penerima Tagihan,' }}
+                        <div class="biz-sig-col">
+                            <div class="biz-sig-date">&nbsp;</div>
+                            <div class="biz-sig-role-top" id="pro-sig-title-payer">
+                                {{ $defaultMode === 'receipt' ? 'Penyetor / Pembina Kontingen' : 'Penerima Tagihan' }}
                             </div>
-                            <div class="pro-sig-name">{{ $reg->mentor_name ?: 'Pembina Kontingen' }}</div>
-                            <div class="pro-sig-role">{{ $reg->school_name ?: 'Sekolah / Madrasah Peserta' }}</div>
+                            <div class="biz-sig-stage"></div>
+                            <div class="biz-sig-name">{{ $reg->mentor_name ?: 'Pembina Kontingen' }}</div>
+                            <div class="biz-sig-subrole">{{ $reg->school_name ?: 'Sekolah / Madrasah Peserta' }}</div>
                         </div>
 
-                        <!-- Right: Bendahara Panitia -->
-                        <div class="pro-sig-item {{ ($invoiceConfig['stamp_type'] ?? 'custom') === 'qrcode' ? 'has-digital-seal' : '' }}">
-                            <div style="font-size: 7.5pt; color: #64748b; margin-bottom: 2px;">
-                                {{ $invoiceConfig['sig_city'] ?? 'Balung - Jember' }}, {{ date('d/m/Y') }}
+                        <!-- Right: Penandatangan Panitia (Kustom Jabatan + Nama Sinkron Database) -->
+                        <div class="biz-sig-col">
+                            <div class="biz-sig-date">
+                                {{ $invoiceConfig['sig_city'] ?: 'Balung - Jember' }}, {{ date('d/m/Y') }}
                             </div>
-                            <div class="pro-sig-title">
-                                {{ $invoiceConfig['treasurer_role'] ?? 'Bendahara Pelaksana' }}
+                            <div class="biz-sig-role-top">
+                                {{ $invoiceConfig['treasurer_role'] ?: 'Bendahara Pelaksana' }}
                             </div>
 
-                            <!-- Cap Stempel Panitia (Kustom vs QR Code Terverifikasi - Pro) -->
-                            @if(($invoiceConfig['stamp_type'] ?? 'custom') === 'qrcode')
-                                <div class="stamp-qrcode-seal stamp-container-all">
-                                    <canvas id="stamp-qrcode-canvas-pro" class="stamp-qr-canvas"></canvas>
-                                    <div class="stamp-qr-details">
-                                        <div class="stamp-qr-badge"><i class="ri-shield-check-fill"></i> DIVERIFIKASI RESMI</div>
-                                        <div class="stamp-qr-subtext">{{ $invoiceConfig['stamp_top_text'] ?? 'SEMARAK ALIYAH XIV' }}</div>
-                                        <div class="stamp-qr-code font-monospace">{{ $reg->reg_code }}</div>
+                            <div class="biz-sig-stage">
+                                <!-- Cap Stempel Panitia (Kustom vs QR Code Terverifikasi - Tanpa Cap LUNAS) -->
+                                @if(($invoiceConfig['stamp_type'] ?? 'custom') === 'qrcode')
+                                    <div class="stamp-qrcode-seal stamp-container-all" style="margin: 0;">
+                                        <canvas id="stamp-qrcode-canvas-pro" class="stamp-qr-canvas"></canvas>
+                                        <div class="stamp-qr-details">
+                                            <div class="stamp-qr-badge"><i class="ri-shield-check-fill"></i> DIVERIFIKASI RESMI</div>
+                                            <div class="stamp-qr-subtext">{{ $invoiceConfig['stamp_top_text'] ?? 'SEMARAK ALIYAH ' . $eventEdition }}</div>
+                                            <div class="stamp-qr-code font-monospace">{{ $reg->reg_code }}</div>
+                                        </div>
                                     </div>
-                                </div>
-                            @elseif(($invoiceConfig['stamp_mode'] ?? 'digital') === 'image' && !empty($invoiceConfig['stamp_image']))
-                                <img 
-                                    src="{{ $invoiceConfig['stamp_image'] }}" 
-                                    alt="Stempel Panitia" 
-                                    class="stamp-image-official stamp-container-all" 
-                                />
-                            @else
-                                <div class="stamp-official stamp-container-all">
-                                    <div class="stamp-inner-circle">
-                                        <div class="stamp-text-top">{{ $invoiceConfig['stamp_top_text'] ?? 'SEMARAK ALIYAH XIV' }}</div>
-                                        <div class="stamp-star">{{ $invoiceConfig['stamp_center_text'] ?? '★' }}</div>
-                                        <div class="stamp-text-bot">{{ $invoiceConfig['stamp_bottom_text'] ?? 'MA WAHID HASYIM' }}</div>
+                                @elseif(($invoiceConfig['stamp_mode'] ?? 'digital') === 'image' && !empty($invoiceConfig['stamp_image']))
+                                    <img 
+                                        src="{{ $invoiceConfig['stamp_image'] }}" 
+                                        alt="Stempel Panitia" 
+                                        class="stamp-image-official stamp-container-all" 
+                                    />
+                                @else
+                                    <div class="stamp-official stamp-container-all">
+                                        <div class="stamp-inner-circle">
+                                            <div class="stamp-text-top">{{ $invoiceConfig['stamp_top_text'] ?? 'SEMARAK ALIYAH ' . $eventEdition }}</div>
+                                            <div class="stamp-star">{{ $invoiceConfig['stamp_center_text'] ?? '★' }}</div>
+                                            <div class="stamp-text-bot">{{ $invoiceConfig['stamp_bottom_text'] ?? strtoupper($invoiceConfig['school_short_name'] ?? $dbSchoolName) }}</div>
+                                        </div>
                                     </div>
-                                </div>
-                            @endif
+                                @endif
 
-                            <!-- Scan Tanda Tangan Gambar (Opsional) -->
-                            @if(!empty($invoiceConfig['signature_image']))
-                                <img src="{{ $invoiceConfig['signature_image'] }}" alt="Tanda Tangan Bendahara" class="sig-image-layer" />
-                            @endif
-
-                            <!-- Cap Lunas Overlay (Hanya untuk Mode Kwitansi) -->
-                            <div class="stamp-lunas-overlay lunas-stamp-all {{ $defaultMode === 'receipt' ? '' : 'd-none' }}">
-                                LUNAS
+                                <!-- Scan Tanda Tangan Gambar (Opsional) -->
+                                @if(!empty($invoiceConfig['signature_image']))
+                                    <img src="{{ $invoiceConfig['signature_image'] }}" alt="Tanda Tangan Penandatangan" class="sig-image-layer" />
+                                @endif
                             </div>
 
-                            <div class="pro-sig-name" style="position: relative; z-index: 3;">{{ $invoiceConfig['treasurer_name'] ?? $treasurerName }}</div>
-                            <div class="pro-sig-role" style="position: relative; z-index: 3;">{{ $invoiceConfig['treasurer_subrole'] ?? 'Panitia Pelaksana Semarak Aliyah XIV' }}</div>
+                            <div class="biz-sig-name">{{ $invoiceConfig['treasurer_name'] ?: $treasurerName }}</div>
+                            @if(!empty(trim($invoiceConfig['treasurer_subrole'] ?? '')))
+                                <div class="biz-sig-subrole">{{ $invoiceConfig['treasurer_subrole'] }}</div>
+                            @endif
                         </div>
                     </div>
 
-                    <!-- Professional Footer -->
-                    <div class="pro-footer-row">
-                        <span>
-                            <i class="ri-shield-check-line text-success me-1"></i>
-                            {{ $invoiceConfig['footer_note'] ?? 'Dokumen diterbitkan secara sah dan terverifikasi digital oleh Sistem Informasi Semarak Aliyah XIV.' }}
-                        </span>
-                        <span class="doc-watermark">
-                            SEC: SA14-{{ $reg->reg_code }}-{{ date('Ymd') }}
-                        </span>
+                    <!-- Executive Business Footer (Nama Sekolah Sinkron Database) -->
+                    <div class="biz-footer">
+                        <div class="biz-footer-left">
+                            <div class="biz-footer-school">
+                                <i class="ri-shield-check-line" style="color: #059669; font-size: 9pt;"></i>
+                                <span>{{ $dbSchoolName }}</span>
+                                <span style="color: #cbd5e1;">•</span>
+                                <span style="color: #475569; font-weight: 500;">{{ $eventName }}</span>
+                            </div>
+                            <div class="biz-footer-note">
+                                {{ $invoiceConfig['footer_note'] }}
+                            </div>
+                        </div>
+                        <div class="biz-footer-right">
+                            <div class="biz-footer-docid">DOC: SA-{{ $eventEdition }}/{{ $reg->reg_code }}</div>
+                            <div class="biz-footer-time">Dicetak: {{ date('d/m/Y H:i') }} WIB</div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2089,24 +2388,28 @@
             }, 250);
         }
 
-        // Switch Theme Function (Formal vs Professional)
+        // Switch Theme Function (Formal vs Bisnis)
         function setTheme(theme) {
-            currentTheme = theme;
+            const normalized = (theme === 'business' || theme === 'professional') ? 'business' : 'formal';
+            currentTheme = normalized;
             const btnFormal = document.getElementById('btn-theme-formal');
-            const btnPro = document.getElementById('btn-theme-professional');
+            const btnBiz = document.getElementById('btn-theme-business');
             const wrapFormal = document.getElementById('theme-formal-wrapper');
-            const wrapPro = document.getElementById('theme-professional-wrapper');
+            const wrapBiz = document.getElementById('theme-business-wrapper');
+            const wrapChkLunas = document.getElementById('wrap-chk-lunas-stamp');
 
-            if (theme === 'professional') {
-                btnPro.classList.add('btn-active');
-                btnFormal.classList.remove('btn-active');
-                wrapFormal.classList.add('d-none');
-                wrapPro.classList.remove('d-none');
+            if (normalized === 'business') {
+                if (btnBiz) btnBiz.classList.add('btn-active');
+                if (btnFormal) btnFormal.classList.remove('btn-active');
+                if (wrapFormal) wrapFormal.classList.add('d-none');
+                if (wrapBiz) wrapBiz.classList.remove('d-none');
+                if (wrapChkLunas) wrapChkLunas.classList.add('d-none');
             } else {
-                btnFormal.classList.add('btn-active');
-                btnPro.classList.remove('btn-active');
-                wrapPro.classList.add('d-none');
-                wrapFormal.classList.remove('d-none');
+                if (btnFormal) btnFormal.classList.add('btn-active');
+                if (btnBiz) btnBiz.classList.remove('btn-active');
+                if (wrapBiz) wrapBiz.classList.add('d-none');
+                if (wrapFormal) wrapFormal.classList.remove('d-none');
+                if (wrapChkLunas) wrapChkLunas.classList.remove('d-none');
             }
 
             // Re-render QR if needed
@@ -2119,6 +2422,11 @@
             const btnInvoice = document.getElementById('btn-mode-invoice');
             const btnReceipt = document.getElementById('btn-mode-receipt');
 
+            const ed = invoiceClientData.eventEdition || 'XIV';
+            const yr = invoiceClientData.eventYear || '2026';
+            const evName = invoiceClientData.eventName || 'Semarak Aliyah XIV';
+            const docCodeSuffix = 'SA-' + ed + '/' + yr + '/' + invoiceClientData.regCode;
+
             // Formal Elements
             const titleEl = document.getElementById('rendered-doc-title');
             const numEl = document.getElementById('rendered-doc-number');
@@ -2127,15 +2435,16 @@
             const paymentBox = document.getElementById('payment-instructions-box');
             const statusBadge = document.getElementById('rendered-status-badge');
 
-            // Professional Elements
+            // Business Elements
             const proTitleEl = document.getElementById('pro-rendered-doc-title');
+            const proNumLabelEl = document.getElementById('pro-rendered-num-label');
             const proNumEl = document.getElementById('pro-rendered-doc-number');
             const proTargetLabel = document.getElementById('pro-rendered-target-label');
             const proSigTitlePayer = document.getElementById('pro-sig-title-payer');
             const proPaymentBox = document.getElementById('pro-payment-instructions-box');
             const proStatusBadge = document.getElementById('pro-rendered-status-badge');
 
-            // Common Elements
+            // Common Elements (Formal Lunas Stamp only)
             const lunasStamps = document.querySelectorAll('.lunas-stamp-all');
 
             if (mode === 'receipt') {
@@ -2144,21 +2453,22 @@
 
                 // Formal updates
                 if (titleEl) titleEl.textContent = 'KWITANSI TANDA TERIMA PEMBAYARAN RESMI';
-                if (numEl) numEl.textContent = 'Nomor Kwitansi: KW/SA-XIV/2026/' + invoiceClientData.regCode;
+                if (numEl) numEl.textContent = 'Nomor Kwitansi: KW/' + docCodeSuffix;
                 if (targetLabel) targetLabel.textContent = 'Telah Diterima Dari';
                 if (sigTitlePayer) sigTitlePayer.innerHTML = 'Penyetor / Pembina Kontingen,';
                 if (paymentBox) paymentBox.classList.add('d-none');
                 if (statusBadge) statusBadge.innerHTML = '<span class="status-badge-stamp status-badge-paid"><i class="ri-checkbox-circle-fill me-0.5"></i> LUNAS / TERVERIFIKASI</span>';
 
-                // Professional updates
+                // Business updates
                 if (proTitleEl) proTitleEl.textContent = 'KWITANSI';
-                if (proNumEl) proNumEl.innerHTML = '<i class="ri-hashtag text-primary"></i> KW/SA-XIV/2026/' + invoiceClientData.regCode;
+                if (proNumLabelEl) proNumLabelEl.textContent = 'No. Kwitansi';
+                if (proNumEl) proNumEl.textContent = 'KW/' + docCodeSuffix;
                 if (proTargetLabel) proTargetLabel.textContent = 'TELAH DITERIMA DARI';
-                if (proSigTitlePayer) proSigTitlePayer.innerHTML = 'Penyetor / Pembina Kontingen,';
+                if (proSigTitlePayer) proSigTitlePayer.textContent = 'Penyetor / Pembina Kontingen';
                 if (proPaymentBox) proPaymentBox.classList.add('d-none');
-                if (proStatusBadge) proStatusBadge.innerHTML = '<span class="status-badge-stamp status-badge-paid"><i class="ri-checkbox-circle-fill me-0.5"></i> LUNAS / TERVERIFIKASI</span>';
+                if (proStatusBadge) proStatusBadge.innerHTML = '<span class="biz-status-pill biz-status-paid"><i class="ri-checkbox-circle-fill"></i> LUNAS • TERVERIFIKASI</span>';
 
-                // Lunas stamp display
+                // Lunas stamp display (Formal only)
                 const chkLunas = document.getElementById('chk-lunas-stamp');
                 lunasStamps.forEach(el => {
                     if (chkLunas ? chkLunas.checked : true) {
@@ -2168,31 +2478,32 @@
                     }
                 });
 
-                document.title = 'Kwitansi Pembayaran - ' + invoiceClientData.regCode + ' | Semarak Aliyah XIV';
+                document.title = 'Kwitansi Pembayaran - ' + invoiceClientData.regCode + ' | ' + evName;
             } else {
                 if (btnInvoice) btnInvoice.classList.add('btn-active');
                 if (btnReceipt) btnReceipt.classList.remove('btn-active');
 
                 // Formal updates
                 if (titleEl) titleEl.textContent = 'NOTA TAGIHAN BIAYA PENDAFTARAN';
-                if (numEl) numEl.textContent = 'Nomor Invoice: INV/SA-XIV/2026/' + invoiceClientData.regCode;
+                if (numEl) numEl.textContent = 'Nomor Invoice: INV/' + docCodeSuffix;
                 if (targetLabel) targetLabel.textContent = 'Ditagihkan Kepada';
                 if (sigTitlePayer) sigTitlePayer.innerHTML = 'Penerima Tagihan,';
                 if (paymentBox) paymentBox.classList.remove('d-none');
                 if (statusBadge) statusBadge.innerHTML = '<span class="status-badge-stamp status-badge-pending"><i class="ri-time-fill me-0.5"></i> MENUNGGU PEMBAYARAN</span>';
 
-                // Professional updates
+                // Business updates
                 if (proTitleEl) proTitleEl.textContent = 'INVOICE';
-                if (proNumEl) proNumEl.innerHTML = '<i class="ri-hashtag text-primary"></i> INV/SA-XIV/2026/' + invoiceClientData.regCode;
+                if (proNumLabelEl) proNumLabelEl.textContent = 'No. Invoice';
+                if (proNumEl) proNumEl.textContent = 'INV/' + docCodeSuffix;
                 if (proTargetLabel) proTargetLabel.textContent = 'DITAGIHKAN KEPADA';
-                if (proSigTitlePayer) proSigTitlePayer.innerHTML = 'Penerima Tagihan,';
+                if (proSigTitlePayer) proSigTitlePayer.textContent = 'Penerima Tagihan';
                 if (proPaymentBox) proPaymentBox.classList.remove('d-none');
-                if (proStatusBadge) proStatusBadge.innerHTML = '<span class="status-badge-stamp status-badge-pending"><i class="ri-time-fill me-0.5"></i> MENUNGGU PEMBAYARAN</span>';
+                if (proStatusBadge) proStatusBadge.innerHTML = '<span class="biz-status-pill biz-status-pending"><i class="ri-time-fill"></i> MENUNGGU PEMBAYARAN</span>';
 
                 // Hide lunas stamps in invoice mode
                 lunasStamps.forEach(el => el.classList.add('d-none'));
 
-                document.title = 'Nota Invoice - ' + invoiceClientData.regCode + ' | Semarak Aliyah XIV';
+                document.title = 'Nota Invoice - ' + invoiceClientData.regCode + ' | ' + evName;
             }
         }
 
@@ -2291,7 +2602,8 @@
             const shareUrl = invoiceClientData.signedUrl || window.location.href;
             const isReceipt = (currentMode === 'receipt');
             const shareTitle = (isReceipt ? 'Kwitansi Pembayaran' : 'Nota Tagihan') + ' - ' + (invoiceClientData.regCode || '');
-            const shareText = "Assalamu'alaikum Wr. Wb. Berikut tautan resmi " + (isReceipt ? 'Kwitansi Pembayaran' : 'Nota Tagihan') + " Semarak Aliyah XIV untuk kontingen " + (invoiceClientData.schoolName || 'Sekolah') + " (Cabang " + (invoiceClientData.competitionTitle || '-') + "). Tautan dapat langsung dibuka dan dicetak tanpa login:\n" + shareUrl;
+            const evName = invoiceClientData.eventName || 'Semarak Aliyah';
+            const shareText = "Assalamu'alaikum Wr. Wb. Berikut tautan resmi " + (isReceipt ? 'Kwitansi Pembayaran' : 'Nota Tagihan') + " " + evName + " untuk kontingen " + (invoiceClientData.schoolName || 'Sekolah') + " (Cabang " + (invoiceClientData.competitionTitle || '-') + "). Tautan dapat langsung dibuka dan dicetak tanpa login:\n" + shareUrl;
 
             // Jika peramban mendukung Web Share API (perangkat ponsel)
             if (navigator.share && /mobile|android|iphone|ipad/i.test(navigator.userAgent)) {
@@ -2385,7 +2697,7 @@
                 </div>
                 <div class="share-actions-row">
                     @php
-                        $waText = "Assalamu'alaikum Wr. Wb. Berikut tautan resmi " . ($defaultMode === 'receipt' ? 'Kwitansi Pembayaran' : 'Nota Tagihan') . " Semarak Aliyah XIV untuk kontingen " . ($reg->school_name ?? 'Sekolah') . " (Cabang " . ($reg->competition_title ?? '-') . "). Dokumen resmi ini dapat langsung dibuka dan dicetak tanpa login:\n\n" . $signedUrl;
+                        $waText = "Assalamu'alaikum Wr. Wb. Berikut tautan resmi " . ($defaultMode === 'receipt' ? 'Kwitansi Pembayaran' : 'Nota Tagihan') . " " . $eventName . " untuk kontingen " . ($reg->school_name ?? 'Sekolah') . " (Cabang " . ($reg->competition_title ?? '-') . "). Dokumen resmi ini dapat langsung dibuka dan dicetak tanpa login:\n\n" . $signedUrl;
                         $waShareUrl = "https://api.whatsapp.com/send?text=" . urlencode($waText);
                     @endphp
                     <a href="{{ $waShareUrl }}" target="_blank" class="btn-wa-share" id="btnWaShare">

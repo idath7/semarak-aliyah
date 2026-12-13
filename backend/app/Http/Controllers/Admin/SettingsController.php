@@ -1150,10 +1150,24 @@ class SettingsController extends Controller
         $config = Setting::getInvoiceConfig();
         $sampleRegistration = Registration::latest()->first();
         $sampleId = $sampleRegistration ? $sampleRegistration->id : 1;
+        $committeeUsers = Setting::getInvoiceCommitteeOptions();
 
         return Inertia::render('Admin/Settings/InvoiceCustomization', [
             'config' => $config,
             'sampleId' => $sampleId,
+            'committeeUsers' => $committeeUsers,
+            'schoolProfile' => [
+                'school_name' => $config['school_name'],
+                'school_short_name' => $config['school_short_name'],
+                'event_name' => $config['event_name'],
+                'event_edition' => $config['event_edition'],
+                'event_year' => $config['event_year'],
+                'school_address' => $config['school_address'],
+                'school_city' => $config['school_city'],
+                'contact_wa' => $config['contact_wa'],
+                'contact_email' => $config['contact_email'],
+                'school_website' => $config['school_website'],
+            ],
         ]);
     }
 
@@ -1182,13 +1196,35 @@ class SettingsController extends Controller
             'stamp_color' => 'nullable|string|max:20',
             'stamp_rotation' => 'nullable|integer|min:-30|max:30',
             'sig_city' => 'required|string|max:100',
-            'treasurer_name' => 'required|string|max:150',
+            'treasurer_user_id' => 'nullable|string|max:50',
+            'treasurer_name' => 'nullable|string|max:150',
             'treasurer_role' => 'required|string|max:150',
             'treasurer_subrole' => 'nullable|string|max:150',
             'footer_note' => 'nullable|string|max:500',
-            'theme' => 'nullable|string|in:formal,professional',
+            'theme' => 'nullable|string|in:formal,business,professional',
             'theme_mode' => 'nullable|string|in:locked,free',
         ]);
+
+        $treasurerUserId = trim((string) ($validated['treasurer_user_id'] ?? 'auto'));
+        if ($treasurerUserId === '') {
+            $treasurerUserId = 'auto';
+        }
+        $treasurerNameToStore = trim((string) ($validated['treasurer_name'] ?? ''));
+
+        if ($treasurerUserId === 'custom' && $treasurerNameToStore === '') {
+            return redirect()->back()->withErrors([
+                'treasurer_name' => 'Nama lengkap penandatangan wajib diisi ketika memilih mode input manual.',
+            ]);
+        }
+
+        if (ctype_digit($treasurerUserId)) {
+            $selectedCommittee = \App\Models\User::find((int) $treasurerUserId);
+            if ($selectedCommittee) {
+                $treasurerNameToStore = $selectedCommittee->name;
+            }
+        } elseif ($treasurerUserId === 'auto') {
+            $treasurerNameToStore = '';
+        }
 
         // Upload Logo Kiri
         if ($request->hasFile('logo_left_file')) {
@@ -1239,7 +1275,7 @@ class SettingsController extends Controller
         }
 
         Setting::set('invoice_show_logo_right', $request->boolean('show_logo_right') ? '1' : '0');
-        Setting::set('invoice_logo_size', (string)($validated['logo_size'] ?? 68));
+        Setting::set('invoice_logo_size', (string) ($validated['logo_size'] ?? 68));
         Setting::set('invoice_kop_foundation', $validated['kop_foundation'] ?? '');
         Setting::set('invoice_kop_committee', $validated['kop_committee'] ?? '');
         Setting::set('invoice_kop_school', $validated['kop_school'] ?? '');
@@ -1250,24 +1286,36 @@ class SettingsController extends Controller
         Setting::set('invoice_stamp_mode', $validated['stamp_mode']);
         Setting::set('invoice_stamp_type', $validated['stamp_type'] ?? 'custom');
         Setting::set('invoice_stamp_top_text', $validated['stamp_top_text'] ?? 'SEMARAK ALIYAH XIV');
-        Setting::set('invoice_stamp_bottom_text', $validated['stamp_bottom_text'] ?? 'MA WAHID HASYIM');
+        Setting::set('invoice_stamp_bottom_text', $validated['stamp_bottom_text'] ?? strtoupper((string) Setting::get('school_short_name', 'MA WAHID HASYIM')));
         Setting::set('invoice_stamp_center_text', $validated['stamp_center_text'] ?? '★');
         Setting::set('invoice_stamp_color', $validated['stamp_color'] ?? '#2563eb');
-        Setting::set('invoice_stamp_rotation', (string)($validated['stamp_rotation'] ?? -8));
+        Setting::set('invoice_stamp_rotation', (string) ($validated['stamp_rotation'] ?? -8));
 
         Setting::set('invoice_sig_city', $validated['sig_city']);
-        Setting::set('treasurer_name', $validated['treasurer_name']);
-        Setting::set('treasurer_role', $validated['treasurer_role']);
-        Setting::set('treasurer_subrole', $validated['treasurer_subrole'] ?? '');
-        Setting::set('invoice_footer_note', $validated['footer_note'] ?? '');
-        Setting::set('invoice_theme', $validated['theme'] ?? 'formal');
+        Setting::set('invoice_treasurer_user_id', $treasurerUserId);
+        Setting::set('treasurer_name', $treasurerNameToStore);
+        Setting::set('treasurer_role', trim((string) $validated['treasurer_role']));
+        Setting::set('treasurer_subrole', trim((string) ($validated['treasurer_subrole'] ?? '')));
+        Setting::set('invoice_footer_note', trim((string) ($validated['footer_note'] ?? '')));
+        Setting::set('invoice_theme', Setting::normalizeInvoiceTheme($validated['theme'] ?? 'formal'));
         Setting::set('invoice_theme_mode', $validated['theme_mode'] ?? 'locked');
 
-        return redirect()->back()->with('success', 'Konfigurasi KOP Surat, Logo, Tema, dan Stempel Invoice resmi berhasil diperbarui!');
+        return redirect()->back()->with('success', 'Konfigurasi KOP Surat, Logo, Tema, Penandatangan, dan Stempel Invoice resmi berhasil diperbarui!');
     }
 
     public function resetInvoiceKopCustomization(Request $request)
     {
+        $schoolName = trim((string) Setting::get('school_name', 'MA Unggulan Wahid Hasyim Balung'));
+        $schoolShortName = trim((string) Setting::get('school_short_name', $schoolName));
+        $eventEdition = trim((string) Setting::get('event_edition', 'XIV'));
+        $eventYear = trim((string) Setting::get('event_year', date('Y')));
+        $eventName = trim((string) Setting::get('event_name', "SEMARAK ALIYAH {$eventEdition} {$eventYear}"));
+        $schoolAddress = trim((string) Setting::get('school_address', 'Jl. Balung - Tutul No. 09 Balung Kidul, Kec. Balung, Kab. Jember, Jawa Timur 68161'));
+        $schoolCity = trim((string) Setting::get('school_city', 'Balung - Jember'));
+        $contactWa = trim((string) Setting::get('contact_wa', '0838 5007 0767'));
+        $contactEmail = trim((string) Setting::get('contact_email', 'semarak@ma-wh.sch.id'));
+        $websiteHost = preg_replace('#^https?://#i', '', trim((string) Setting::get('school_website', 'https://maswahas.sch.id')));
+
         $keys = [
             'invoice_theme' => 'formal',
             'invoice_theme_mode' => 'locked',
@@ -1276,31 +1324,32 @@ class SettingsController extends Controller
             'invoice_show_logo_right' => '1',
             'invoice_logo_size' => '68',
             'invoice_kop_foundation' => 'YAYASAN PONDOK PESANTREN WAHID HASYIM',
-            'invoice_kop_committee' => 'PANITIA PELAKSANA SEMARAK ALIYAH XIV TAHUN 2026',
-            'invoice_kop_school' => 'MADRASAH ALIYAH UNGGULAN WAHID HASYIM BALUNG',
+            'invoice_kop_committee' => 'PANITIA PELAKSANA ' . strtoupper($eventName),
+            'invoice_kop_school' => $schoolName,
             'invoice_kop_accreditation' => 'STATUS TERAKREDITASI "A" • NSM: 131235090014 • NPSN: 69941846',
-            'invoice_kop_address' => 'Jl. Balung - Tutul No. 09 Balung Kidul, Kec. Balung, Kab. Jember, Jawa Timur 68161',
-            'invoice_kop_contact' => 'Website: semarak.ma-wh.sch.id • Email: semarak@ma-wh.sch.id • Hotline WA: 0838 5007 0767',
+            'invoice_kop_address' => $schoolAddress,
+            'invoice_kop_contact' => "Website: {$websiteHost} • Email: {$contactEmail} • Hotline WA: {$contactWa}",
             'invoice_stamp_mode' => 'digital',
             'invoice_stamp_type' => 'custom',
-            'invoice_stamp_top_text' => 'SEMARAK ALIYAH XIV',
-            'invoice_stamp_bottom_text' => 'MA WAHID HASYIM',
+            'invoice_stamp_top_text' => 'SEMARAK ALIYAH ' . strtoupper($eventEdition),
+            'invoice_stamp_bottom_text' => strtoupper($schoolShortName),
             'invoice_stamp_center_text' => '★',
             'invoice_stamp_color' => '#2563eb',
             'invoice_stamp_image' => '',
             'invoice_stamp_rotation' => '-8',
-            'invoice_sig_city' => 'Balung - Jember',
-            'treasurer_name' => 'M. Irfan Zidni, S.Pd.',
+            'invoice_sig_city' => $schoolCity ?: 'Balung - Jember',
+            'invoice_treasurer_user_id' => 'auto',
+            'treasurer_name' => '',
             'treasurer_role' => 'Bendahara Pelaksana',
-            'treasurer_subrole' => 'Semarak Aliyah XIV Tahun 2026',
+            'treasurer_subrole' => 'Panitia Pelaksana {nama_event}',
             'treasurer_signature_image' => '',
-            'invoice_footer_note' => 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi Semarak Aliyah XIV MA Unggulan Wahid Hasyim Balung.',
+            'invoice_footer_note' => 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi {nama_event} — {nama_sekolah}.',
         ];
 
         foreach ($keys as $k => $v) {
             Setting::set($k, $v);
         }
 
-        return redirect()->back()->with('success', 'Konfigurasi KOP, Logo, Tema, dan Stempel berhasil dikembalikan ke standar awal.');
+        return redirect()->back()->with('success', 'Konfigurasi KOP, Logo, Tema, Penandatangan, dan Stempel berhasil dikembalikan ke standar awal (tersinkronisasi database).');
     }
 }

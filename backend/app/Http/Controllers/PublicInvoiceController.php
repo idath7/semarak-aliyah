@@ -108,13 +108,12 @@ class PublicInvoiceController extends Controller
         $isThemeLocked = ($invoiceConfig['theme_mode'] ?? 'locked') === 'locked';
 
         if ($isThemeLocked) {
-            $theme = $invoiceConfig['theme'] ?? 'formal';
+            $theme = Setting::normalizeInvoiceTheme($invoiceConfig['theme'] ?? 'formal');
         } else {
-            $theme = $request->input('theme', $invoiceConfig['theme'] ?? 'formal');
-        }
-
-        if (!in_array($theme, ['formal', 'professional'])) {
-            $theme = $invoiceConfig['theme'] ?? 'formal';
+            $reqTheme = $request->input('theme');
+            $theme = in_array($reqTheme, ['formal', 'business', 'professional'], true)
+                ? Setting::normalizeInvoiceTheme($reqTheme)
+                : Setting::normalizeInvoiceTheme($invoiceConfig['theme'] ?? 'formal');
         }
 
         $signedUrl = $reg->getSignedInvoiceUrl();

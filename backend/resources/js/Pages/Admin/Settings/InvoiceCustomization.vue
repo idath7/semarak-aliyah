@@ -14,6 +14,14 @@ const props = defineProps({
   sampleId: {
     type: [Number, String],
     default: 1
+  },
+  committeeUsers: {
+    type: Array,
+    default: () => []
+  },
+  schoolProfile: {
+    type: Object,
+    default: () => ({})
   }
 });
 
@@ -23,6 +31,15 @@ const isSaving = ref(false);
 const isResetting = ref(false);
 const isResetModalOpen = ref(false);
 
+function normalizeThemeValue(t) {
+  return (t === 'business' || t === 'professional') ? 'business' : 'formal';
+}
+
+const dbSchoolName = computed(() => props.schoolProfile?.school_name || props.config?.school_name || 'MA Unggulan Wahid Hasyim Balung');
+const dbEventName = computed(() => props.schoolProfile?.event_name || props.config?.event_name || 'SEMARAK ALIYAH XIV 2026');
+const dbEventEdition = computed(() => props.schoolProfile?.event_edition || props.config?.event_edition || 'XIV');
+const dbEventYear = computed(() => props.schoolProfile?.event_year || props.config?.event_year || String(new Date().getFullYear()));
+
 // Local file preview URLs
 const previewLogoLeft = ref(props.config.logo_left || '/assets/img/logo.png');
 const previewLogoRight = ref(props.config.logo_right || '/assets/img/logo.png');
@@ -30,7 +47,7 @@ const previewStampImage = ref(props.config.stamp_image || '');
 const previewSignatureImage = ref(props.config.signature_image || '');
 
 const form = useForm({
-  theme: props.config.theme || 'formal',
+  theme: normalizeThemeValue(props.config.theme || 'formal'),
   theme_mode: props.config.theme_mode || 'locked',
 
   logo_left: props.config.logo_left || '/assets/img/logo.png',
@@ -41,36 +58,114 @@ const form = useForm({
   logo_right_file: null,
 
   kop_foundation: props.config.kop_foundation ?? 'YAYASAN PONDOK PESANTREN WAHID HASYIM',
-  kop_committee: props.config.kop_committee ?? 'PANITIA PELAKSANA SEMARAK ALIYAH XIV TAHUN 2026',
-  kop_school: props.config.kop_school ?? 'MADRASAH ALIYAH UNGGULAN WAHID HASYIM BALUNG',
+  kop_committee: props.config.kop_committee ?? `PANITIA PELAKSANA ${dbEventName.value.toUpperCase()}`,
+  kop_school: props.config.kop_school ?? dbSchoolName.value,
   kop_accreditation: props.config.kop_accreditation ?? 'STATUS TERAKREDITASI "A" • NSM: 131235090014 • NPSN: 69941846',
-  kop_address: props.config.kop_address ?? 'Jl. Balung - Tutul No. 09 Balung Kidul, Kec. Balung, Kab. Jember, Jawa Timur 68161',
-  kop_contact: props.config.kop_contact ?? 'Website: semarak.ma-wh.sch.id • Email: semarak@ma-wh.sch.id • Hotline WA: 0838 5007 0767',
+  kop_address: props.config.kop_address ?? (props.schoolProfile?.school_address || 'Jl. Balung - Tutul No. 09 Balung Kidul, Kec. Balung, Kab. Jember, Jawa Timur 68161'),
+  kop_contact: props.config.kop_contact ?? 'Website: maswahas.sch.id • Email: semarak@ma-wh.sch.id • Hotline WA: 0838 5007 0767',
 
   stamp_type: props.config.stamp_type || 'custom',
   stamp_mode: props.config.stamp_mode || 'digital',
-  stamp_top_text: props.config.stamp_top_text || 'SEMARAK ALIYAH XIV',
-  stamp_bottom_text: props.config.stamp_bottom_text || 'MA WAHID HASYIM',
+  stamp_top_text: props.config.stamp_top_text || `SEMARAK ALIYAH ${dbEventEdition.value}`,
+  stamp_bottom_text: props.config.stamp_bottom_text || (props.schoolProfile?.school_short_name || dbSchoolName.value).toUpperCase(),
   stamp_center_text: props.config.stamp_center_text || '★',
   stamp_color: props.config.stamp_color || '#2563eb',
   stamp_rotation: props.config.stamp_rotation !== undefined ? Number(props.config.stamp_rotation) : -8,
   stamp_image_file: null,
   remove_stamp_image: false,
 
-  sig_city: props.config.sig_city || 'Balung - Jember',
-  treasurer_name: props.config.treasurer_name || 'M. Irfan Zidni, S.Pd.',
+  sig_city: props.config.sig_city || props.schoolProfile?.school_city || 'Balung - Jember',
+  treasurer_user_id: props.config.treasurer_user_id || 'auto',
+  treasurer_name: props.config.treasurer_name || '',
   treasurer_role: props.config.treasurer_role || 'Bendahara Pelaksana',
-  treasurer_subrole: props.config.treasurer_subrole || 'Semarak Aliyah XIV Tahun 2026',
+  treasurer_subrole: props.config.treasurer_subrole_raw ?? props.config.treasurer_subrole ?? 'Panitia Pelaksana {nama_event}',
   signature_image_file: null,
   remove_signature_image: false,
 
-  footer_note: props.config.footer_note || 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi Semarak Aliyah XIV MA Unggulan Wahid Hasyim Balung.',
+  footer_note: props.config.footer_note_raw ?? props.config.footer_note ?? 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi {nama_event} — {nama_sekolah}.',
 });
+
+// Pilihan Panitia dari Database (CustomSelect - Rule 1)
+const autoCommitteeUser = computed(() => {
+  if (props.committeeUsers.length > 0) return props.committeeUsers[0];
+  return null;
+});
+
+const treasurerUserOptions = computed(() => {
+  const autoName = props.config?.treasurer_auto_user_name || autoCommitteeUser.value?.name;
+  const autoRole = props.config?.treasurer_auto_user_role || autoCommitteeUser.value?.role_label;
+  const autoLabel = autoName
+    ? `⚡ Otomatis Database (${autoName} — ${autoRole || 'Bendahara'})`
+    : '⚡ Otomatis Database (Akun Bendahara Aktif)';
+
+  const dbItems = props.committeeUsers.map((u) => ({
+    value: String(u.id),
+    label: `${u.name} — ${u.role_label}${u.division ? ` (${u.division})` : ''}${u.is_treasurer ? ' ★' : ''}`,
+  }));
+
+  return [
+    { value: 'auto', label: autoLabel },
+    ...dbItems,
+    { value: 'custom', label: '✏️ Input Nama Manual (Kustom)' },
+  ];
+});
+
+const isSyncedFromDatabase = computed(() => form.treasurer_user_id !== 'custom');
+
+const resolvedPreviewTreasurerName = computed(() => {
+  if (form.treasurer_user_id === 'custom') {
+    return form.treasurer_name?.trim() || 'Nama Penandatangan';
+  }
+  if (form.treasurer_user_id === 'auto') {
+    return props.config?.treasurer_auto_user_name || autoCommitteeUser.value?.name || form.treasurer_name || 'Bendahara Panitia';
+  }
+  const matched = props.committeeUsers.find((u) => String(u.id) === String(form.treasurer_user_id));
+  return matched ? matched.name : (form.treasurer_name || 'Bendahara Panitia');
+});
+
+watch(() => form.treasurer_user_id, (val) => {
+  if (val === 'auto') {
+    form.treasurer_name = props.config?.treasurer_auto_user_name || autoCommitteeUser.value?.name || '';
+  } else if (val !== 'custom') {
+    const matched = props.committeeUsers.find((u) => String(u.id) === String(val));
+    if (matched) {
+      form.treasurer_name = matched.name;
+    }
+  }
+});
+
+const treasurerRolePresets = [
+  'Bendahara Pelaksana',
+  'Bendahara Panitia',
+  'Bendahara Umum',
+  'Koordinator Keuangan',
+  'Ketua Panitia',
+  'Sekretaris Pelaksana',
+];
+
+function applyDynamicPlaceholders(text) {
+  return String(text || '')
+    .replaceAll('{nama_sekolah}', dbSchoolName.value)
+    .replaceAll('{nama_event}', dbEventName.value)
+    .replaceAll('{edisi}', dbEventEdition.value)
+    .replaceAll('{tahun}', dbEventYear.value);
+}
+
+const resolvedPreviewSubrole = computed(() => applyDynamicPlaceholders(form.treasurer_subrole));
+const resolvedPreviewFooterNote = computed(() => {
+  const raw = form.footer_note?.trim() || 'Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi {nama_event} — {nama_sekolah}.';
+  return applyDynamicPlaceholders(raw);
+});
+
+function insertFooterToken(token) {
+  const cur = form.footer_note || '';
+  form.footer_note = cur ? `${cur} ${token}` : token;
+}
 
 // Theme options for CustomSelect (Rule 1)
 const themeOptions = [
   { value: 'formal', label: 'Tema Formal (Klasik KOP Surat Kedinasan & Garis Ganda)' },
-  { value: 'professional', label: 'Tema Profesional (Modern Corporate & Fintech Sleek)' },
+  { value: 'business', label: 'Tema Bisnis (Modern Corporate & Elegan)' },
 ];
 
 const themeModeOptions = [
@@ -84,9 +179,9 @@ const stampTypeOptions = [
 ];
 
 // Interactive Preview Theme state
-const previewTheme = ref(props.config.theme || 'formal');
+const previewTheme = ref(normalizeThemeValue(props.config.theme || 'formal'));
 watch(() => form.theme, (newVal) => {
-  if (newVal) previewTheme.value = newVal;
+  if (newVal) previewTheme.value = normalizeThemeValue(newVal);
 });
 
 // Color Presets for Vector Digital Stamp
@@ -200,13 +295,20 @@ function executeReset() {
   });
 }
 
-// Today formatted in Indonesian dd/mm/yyyy (Rule 4)
+// Today formatted in Indonesian dd/mm/yyyy & 24h HH:mm (Rule 4)
 const todayFormatted = computed(() => {
   const d = new Date();
   const day = String(d.getDate()).padStart(2, '0');
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const year = d.getFullYear();
   return `${day}/${month}/${year}`;
+});
+
+const nowTimeFormatted = computed(() => {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
 });
 </script>
 
@@ -225,7 +327,7 @@ const todayFormatted = computed(() => {
                 Kustomisasi Tema &amp; KOP Invoice Resmi
               </h4>
               <p class="text-muted fs-12 mb-0">
-                Pilih tema desain (Formal atau Profesional), atur identitas lembaga, logo resmi ganda, stempel panitia, dan tanda tangan bendahara pada cetakan Nota &amp; Kwitansi.
+                Pilih tema desain (Formal atau Bisnis), atur identitas lembaga, logo resmi ganda, stempel panitia, dan penandatangan pada cetakan Nota &amp; Kwitansi.
               </p>
             </div>
             <div class="d-flex align-items-center gap-2 mt-2 mt-sm-0">
@@ -233,7 +335,7 @@ const todayFormatted = computed(() => {
                 :href="`/admin/invoice/${sampleId}?theme=${previewTheme}`" 
                 target="_blank" 
                 class="btn btn-sm btn-outline-info d-flex align-items-center gap-1 shadow-sm px-3"
-                title="Buka contoh cetak invoice di tab baru"
+                v-tooltip="'Buka contoh cetak invoice di tab baru'"
               >
                 <i class="ri-printer-line"></i>
                 <span>Lihat Cetak Invoice</span>
@@ -443,25 +545,25 @@ const todayFormatted = computed(() => {
                       </div>
                     </div>
 
-                    <!-- Tema Profesional -->
+                    <!-- Tema Bisnis -->
                     <div class="col-sm-6">
                       <div 
                         class="p-3 rounded-3 border cursor-pointer transition-all position-relative h-100"
-                        :class="form.theme === 'professional' ? 'border-primary bg-primary-subtle shadow-sm' : 'border-secondary-subtle bg-body hover:border-primary'"
-                        @click="form.theme = 'professional'"
+                        :class="form.theme === 'business' ? 'border-primary bg-primary-subtle shadow-sm' : 'border-secondary-subtle bg-body hover:border-primary'"
+                        @click="form.theme = 'business'"
                       >
                         <div class="d-flex justify-content-between align-items-center mb-2">
                           <span class="badge bg-success text-white px-2 py-1 fs-11">
-                            <i class="ri-briefcase-4-line me-1"></i> Modern Sleek
+                            <i class="ri-briefcase-4-line me-1"></i> Modern Eksekutif
                           </span>
-                          <i v-if="form.theme === 'professional'" class="ri-checkbox-circle-fill text-primary fs-18"></i>
+                          <i v-if="form.theme === 'business'" class="ri-checkbox-circle-fill text-primary fs-18"></i>
                         </div>
-                        <h6 class="fw-bold mb-1 text-dark-emphasis">Tema Profesional</h6>
+                        <h6 class="fw-bold mb-1 text-dark-emphasis">Tema Bisnis</h6>
                         <p class="text-muted fs-11 mb-2">
-                          Format modern corporate berstandar fintech. Dilengkapi aksen garis warna, kartu data modular, tabel clean tanpa garis vertikal, dan ringkasan pembayaran tegas.
+                          Format bisnis modern yang bersih &amp; elegan. Dilengkapi header nomor dokumen rapi, tipografi tabel halus, daftar delegasi terstruktur, dan tanpa cap lunas berlebih.
                         </p>
                         <div class="p-2 rounded-2 bg-body border text-center fs-11 text-muted">
-                          <i class="ri-sparkling-line me-1 text-warning"></i> Tampilan Kontemporer &amp; Elegan
+                          <i class="ri-sparkling-line me-1 text-warning"></i> Tampilan Bisnis &amp; Bersih
                         </div>
                       </div>
                     </div>
@@ -530,7 +632,7 @@ const todayFormatted = computed(() => {
                           </div>
                           <h6 class="fw-bold mb-1 text-dark-emphasis">Izinkan Pengguna Memilih</h6>
                           <p class="text-muted fs-11 mb-2">
-                            Pengguna dan panitia diperbolehkan mengganti tema dokumen secara bebas melalui tombol di toolbar halaman cetak (Formal vs Profesional).
+                            Pengguna dan panitia diperbolehkan mengganti tema dokumen secara bebas melalui tombol di toolbar halaman cetak (Formal vs Bisnis).
                           </p>
                           <div class="p-2 rounded-2 bg-body border text-center fs-11 text-muted">
                             <i class="ri-cursor-line me-1 text-warning"></i> Tombol Switcher Aktif
@@ -550,13 +652,13 @@ const todayFormatted = computed(() => {
                         prefix-icon="ri-shield-keyhole-line"
                         size="md"
                       />
-                      <div class="mt-2.5 p-2 rounded-2 fs-11 d-flex align-items-center gap-2" :class="form.theme_mode === 'locked' ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis'">
+                      <div class="mt-2.5 p-2 rounded-2 fs-11 d-flex align-items-center gap-2 inv-contrast-alert" :class="form.theme_mode === 'locked' ? 'inv-contrast-success' : 'inv-contrast-warning'">
                         <i :class="form.theme_mode === 'locked' ? 'ri-lock-2-fill fs-14' : 'ri-information-line fs-14'"></i>
                         <span v-if="form.theme_mode === 'locked'">
-                          <strong>Status Terkunci:</strong> Seluruh pendaftar dan panitia akan otomatis mencetak menggunakan <strong>Tema {{ form.theme === 'professional' ? 'Profesional' : 'Formal' }}</strong> tanpa opsi pengubah tema.
+                          <strong>Status Terkunci:</strong> Seluruh pendaftar dan panitia akan otomatis mencetak menggunakan <strong>Tema {{ form.theme === 'business' ? 'Bisnis' : 'Formal' }}</strong> tanpa opsi pengubah tema.
                         </span>
                         <span v-else>
-                          <strong>Status Bebas:</strong> Pengguna dapat memilih antara Tema Formal dan Tema Profesional saat membuka lembar cetak.
+                          <strong>Status Bebas:</strong> Pengguna dapat memilih antara Tema Formal dan Tema Bisnis saat membuka lembar cetak.
                         </span>
                       </div>
                     </div>
@@ -879,22 +981,99 @@ const todayFormatted = computed(() => {
 
               <!-- TAB 3: TANDA TANGAN & CATATAN KAKI -->
               <div v-show="activeConfigTab === 'signature'">
+                <!-- Pemilih Penandatangan Terhubung Database Panitia -->
+                <div class="mb-3 p-3 rounded-3 border bg-body-tertiary">
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <h6 class="fw-bold mb-0 d-flex align-items-center gap-2 text-dark-emphasis fs-13">
+                      <i class="ri-user-star-line text-primary fs-16"></i>
+                      Penandatangan Resmi (Sinkronisasi Database Panitia)
+                    </h6>
+                    <span
+                      class="badge inv-contrast-badge fs-10.5 px-2 py-1 rounded-pill"
+                      :class="isSyncedFromDatabase ? 'inv-contrast-success' : 'inv-contrast-warning'"
+                    >
+                      <i :class="isSyncedFromDatabase ? 'ri-database-2-line me-1' : 'ri-edit-line me-1'"></i>
+                      {{ isSyncedFromDatabase ? 'Sinkron Database Panitia' : 'Input Manual Kustom' }}
+                    </span>
+                  </div>
+                  <p class="text-muted fs-11 mb-2.5">
+                    Pilih akun panitia dari database agar nama penandatangan selalu akurat sesuai data pengguna, atau pilih mode <strong>Input Manual</strong> untuk mengetik bebas.
+                  </p>
+                  <CustomSelect
+                    v-model="form.treasurer_user_id"
+                    :options="treasurerUserOptions"
+                    prefix-icon="ri-team-line"
+                    placeholder="Pilih Panitia dari Database..."
+                    size="md"
+                  />
+                </div>
+
                 <div class="row g-3 mb-3">
                   <div class="col-sm-6">
                     <label class="form-label fw-semibold fs-12 text-dark-emphasis">Kota Penerbitan</label>
                     <input type="text" class="form-control" v-model="form.sig_city" placeholder="Balung - Jember" />
                   </div>
                   <div class="col-sm-6">
-                    <label class="form-label fw-semibold fs-12 text-dark-emphasis">Nama Lengkap Penandatangan (Bendahara)</label>
-                    <input type="text" class="form-control" v-model="form.treasurer_name" placeholder="M. Irfan Zidni, S.Pd." />
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                      <label class="form-label fw-semibold fs-12 text-dark-emphasis mb-0">Nama Penandatangan</label>
+                      <button
+                        v-if="isSyncedFromDatabase"
+                        type="button"
+                        class="btn btn-link btn-sm p-0 fs-11 text-decoration-none"
+                        @click="form.treasurer_user_id = 'custom'"
+                      >
+                        Ubah Manual
+                      </button>
+                    </div>
+                    <input
+                      v-if="!isSyncedFromDatabase"
+                      type="text"
+                      class="form-control"
+                      v-model="form.treasurer_name"
+                      placeholder="Masukkan nama lengkap penandatangan..."
+                    />
+                    <input
+                      v-else
+                      type="text"
+                      class="form-control bg-body-secondary text-dark-emphasis fw-semibold"
+                      :value="resolvedPreviewTreasurerName"
+                      readonly
+                    />
                   </div>
-                  <div class="col-sm-6">
-                    <label class="form-label fw-semibold fs-12 text-dark-emphasis">Jabatan Resmi</label>
-                    <input type="text" class="form-control" v-model="form.treasurer_role" placeholder="Bendahara Pelaksana" />
+                  <div class="col-12">
+                    <label class="form-label fw-semibold fs-12 text-dark-emphasis">
+                      Jabatan / Label Penandatangan <span class="text-danger">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      class="form-control"
+                      v-model="form.treasurer_role"
+                      placeholder="Contoh: Bendahara Pelaksana, Bendahara Panitia, Koordinator Keuangan"
+                    />
+                    <div class="d-flex flex-wrap gap-1.5 mt-2">
+                      <button
+                        v-for="preset in treasurerRolePresets"
+                        :key="preset"
+                        type="button"
+                        class="btn btn-xs rounded-pill px-2.5 py-0.5 fs-10.5 inv-preset-pill"
+                        :class="form.treasurer_role === preset ? 'inv-preset-pill-active' : ''"
+                        @click="form.treasurer_role = preset"
+                      >
+                        {{ preset }}
+                      </button>
+                    </div>
                   </div>
-                  <div class="col-sm-6">
+                  <div class="col-12">
                     <label class="form-label fw-semibold fs-12 text-dark-emphasis">Sub-Jabatan / Lembaga Pelaksana</label>
-                    <input type="text" class="form-control" v-model="form.treasurer_subrole" placeholder="Semarak Aliyah XIV Tahun 2026" />
+                    <input
+                      type="text"
+                      class="form-control"
+                      v-model="form.treasurer_subrole"
+                      placeholder="Panitia Pelaksana {nama_event}"
+                    />
+                    <small class="text-muted fs-11 d-block mt-1">
+                      Mendukung tag dinamis <code>{nama_event}</code> dan <code>{nama_sekolah}</code> yang otomatis mengikuti database Profil Sekolah.
+                    </small>
                   </div>
                 </div>
 
@@ -905,7 +1084,7 @@ const todayFormatted = computed(() => {
                     Unggah Scan Tanda Tangan Digital (Opsional)
                   </h6>
                   <p class="text-muted fs-11 mb-3">
-                    Jika diunggah, tanda tangan ini akan ditampilkan secara otomatis di atas nama bendahara pada nota invoice dan kwitansi.
+                    Jika diunggah, tanda tangan ini akan ditampilkan secara otomatis di atas nama penandatangan pada nota invoice dan kwitansi.
                   </p>
                   <div class="d-flex align-items-center gap-3 mb-2">
                     <div v-if="previewSignatureImage" class="p-2 border rounded-3 bg-body text-center" style="width: 120px; height: 60px;">
@@ -934,8 +1113,31 @@ const todayFormatted = computed(() => {
 
                 <!-- Catatan Kaki Dokumen -->
                 <div class="mb-3">
-                  <label class="form-label fw-semibold fs-12 text-dark-emphasis">Teks Catatan Kaki / Footnote Resmi</label>
-                  <textarea class="form-control" rows="2" v-model="form.footer_note" placeholder="Catatan legalitas di bagian paling bawah invoice"></textarea>
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                    <label class="form-label fw-semibold fs-12 text-dark-emphasis mb-0">Teks Catatan Kaki / Footnote Resmi</label>
+                    <div class="d-flex align-items-center gap-1">
+                      <button
+                        type="button"
+                        class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-0 fs-10 font-monospace"
+                        v-tooltip="'Sisipkan nama sekolah aktif dari database Profil Sekolah'"
+                        @click="insertFooterToken('{nama_sekolah}')"
+                      >
+                        + {nama_sekolah}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-0 fs-10 font-monospace"
+                        v-tooltip="'Sisipkan nama event aktif dari database'"
+                        @click="insertFooterToken('{nama_event}')"
+                      >
+                        + {nama_event}
+                      </button>
+                    </div>
+                  </div>
+                  <textarea class="form-control" rows="2" v-model="form.footer_note" placeholder="Dokumen ini diterbitkan secara sah dan otomatis oleh Sistem Informasi {nama_event} — {nama_sekolah}."></textarea>
+                  <small class="text-muted fs-11 d-block mt-1">
+                    Nama Sekolah di Database saat ini: <strong class="text-dark-emphasis">{{ dbSchoolName }}</strong>
+                  </small>
                 </div>
               </div>
             </div>
@@ -970,7 +1172,7 @@ const todayFormatted = computed(() => {
                 <div>
                   <h6 class="mb-0 fw-bold fs-13 text-dark-emphasis">Pratinjau Langsung (WYSIWYG)</h6>
                   <small class="text-muted fs-11">
-                    Pratinjau: <strong>{{ previewTheme === 'formal' ? 'Tema Formal (Klasik)' : 'Tema Profesional (Modern)' }}</strong>
+                    Pratinjau: <strong>{{ previewTheme === 'formal' ? 'Tema Formal (Klasik)' : 'Tema Bisnis (Modern)' }}</strong>
                   </small>
                 </div>
               </div>
@@ -989,10 +1191,10 @@ const todayFormatted = computed(() => {
                   <button 
                     type="button" 
                     class="btn btn-sm px-2.5 py-1 fs-11 fw-semibold"
-                    :class="previewTheme === 'professional' ? 'btn-primary' : 'btn-outline-secondary'"
-                    @click="previewTheme = 'professional'"
+                    :class="previewTheme === 'business' ? 'btn-primary' : 'btn-outline-secondary'"
+                    @click="previewTheme = 'business'"
                   >
-                    <i class="ri-briefcase-4-line me-1"></i> Profesional
+                    <i class="ri-briefcase-4-line me-1"></i> Bisnis
                   </button>
                 </div>
               </div>
@@ -1057,7 +1259,7 @@ const todayFormatted = computed(() => {
                       KWITANSI TANDA TERIMA PEMBAYARAN RESMI
                     </div>
                     <div class="font-monospace text-muted" style="font-size: 7pt;">
-                      Nomor Kwitansi: KW/SA-XIV/2026/SA26-DEMO
+                      Nomor Kwitansi: KW/SA-{{ dbEventEdition }}/{{ dbEventYear }}/SA26-DEMO
                     </div>
                   </div>
 
@@ -1110,248 +1312,261 @@ const todayFormatted = computed(() => {
                 </div>
 
                 <!-- ==========================================
-                     PREVIEW 2: TEMA PROFESIONAL (MODERN)
+                     PREVIEW 2: TEMA BISNIS (MODERN EKSEKUTIF)
                      ========================================== -->
                 <div v-else>
                   <!-- Top Gradient Accent Bar -->
-                  <div style="height: 4px; background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 50%, #059669 100%); border-radius: 2px 2px 0 0; margin-bottom: 10px;"></div>
+                  <div style="height: 3.5px; background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 55%, #059669 100%); border-radius: 2px 2px 0 0; margin-bottom: 12px;"></div>
 
-                  <!-- Modern Header Split -->
-                  <div class="d-flex justify-content-between align-items-start pb-2 mb-2 border-bottom">
-                    <div class="d-flex align-items-center gap-2">
+                  <!-- Modern Business Header Split -->
+                  <div class="d-flex justify-content-between align-items-start pb-2.5 mb-2.5 border-bottom gap-2">
+                    <div class="d-flex align-items-start gap-2">
                       <img 
                         :src="previewLogoLeft" 
                         alt="Logo" 
-                        :style="{ height: `${Math.round(form.logo_size * 0.65)}px`, width: 'auto', objectFit: 'contain' }"
+                        :style="{ height: `${Math.round(form.logo_size * 0.62)}px`, width: 'auto', objectFit: 'contain' }"
                         class="flex-shrink-0"
                       />
                       <div>
-                        <div class="fw-bold text-dark" style="font-size: 8.5pt; letter-spacing: -0.2px; line-height: 1.15;">SEMARAK ALIYAH XIV</div>
-                        <div class="fw-semibold text-primary" style="font-size: 7pt;">{{ form.kop_school || 'MA Unggulan Wahid Hasyim' }}</div>
-                        <div class="text-muted" style="font-size: 5.5pt; line-height: 1.2;">
-                          {{ form.kop_address || 'Balung Kidul, Jember' }}
+                        <div style="font-size: 8pt; font-weight: 700; color: #0f172a; letter-spacing: 0.1px; line-height: 1.2;">{{ dbEventName }}</div>
+                        <div style="font-size: 6.6pt; font-weight: 600; color: #1d4ed8; line-height: 1.25;">{{ form.kop_school || dbSchoolName }}</div>
+                        <div class="text-muted" style="font-size: 5.3pt; font-weight: 400; line-height: 1.35; margin-top: 1px;">
+                          {{ form.kop_address || schoolProfile?.school_address || 'Balung Kidul, Jember' }}
                         </div>
                       </div>
                     </div>
 
-                    <div class="text-end">
-                      <div class="fw-bold text-uppercase" style="font-size: 14pt; color: #0f172a; letter-spacing: 1px; line-height: 1;">
+                    <div class="text-end flex-shrink-0">
+                      <div class="text-uppercase" style="font-size: 11.5pt; font-weight: 700; color: #0f172a; letter-spacing: 1.4px; line-height: 1.05; margin-bottom: 4px;">
                         KWITANSI
                       </div>
-                      <div class="badge bg-light text-dark border font-monospace mt-1" style="font-size: 5.8pt;">
-                        KW/SA-XIV/2026/SA26-DEMO
+                      <div style="padding-right: 7px; border-right: 2px solid #2563eb; display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1.5px;">
+                        <div style="font-size: 5.6pt; line-height: 1.2;">
+                          <span style="color: #64748b; text-transform: uppercase; margin-right: 4px;">No. Kwitansi</span>
+                          <span style="font-weight: 600; color: #1e3a8a; font-variant-numeric: tabular-nums;">KW/SA-{{ dbEventEdition }}/{{ dbEventYear }}/SA26-DEMO</span>
+                        </div>
+                        <div style="font-size: 5.4pt; line-height: 1.2;">
+                          <span style="color: #64748b; text-transform: uppercase; margin-right: 4px;">Tanggal</span>
+                          <span style="font-weight: 500; color: #334155;">{{ todayFormatted }}</span>
+                        </div>
                       </div>
-                      <div class="text-muted mt-1" style="font-size: 5.8pt;">
-                        Tgl: {{ todayFormatted }}
+                      <div class="mt-1">
+                        <span style="display: inline-flex; align-items: center; gap: 3px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 999px; padding: 1.5px 6px; font-size: 5pt; font-weight: 600; letter-spacing: 0.3px;">
+                          <i class="ri-checkbox-circle-fill"></i> LUNAS • TERVERIFIKASI
+                        </span>
                       </div>
                     </div>
                   </div>
 
                   <!-- Modular Info Cards Grid -->
-                  <div class="row g-2 mb-2">
+                  <div class="row g-2 mb-2.5">
                     <div class="col-7">
-                      <div class="p-2 rounded-2 bg-light border" style="font-size: 6.5pt; line-height: 1.35;">
-                        <div class="text-muted fw-bold text-uppercase" style="font-size: 5.8pt;">TELAH DITERIMA DARI:</div>
-                        <div class="fw-bold text-dark" style="font-size: 7.8pt;">MTs Negeri 1 Jember</div>
-                        <div>PIC: <strong>Ahmad Fauzi, S.Pd.</strong></div>
-                        <div>WA: <strong>0812-7777-8888</strong></div>
+                      <div class="p-2 rounded-2 bg-light border" style="font-size: 6.2pt; line-height: 1.4;">
+                        <div style="font-size: 5.3pt; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">TELAH DITERIMA DARI</div>
+                        <div style="font-size: 7.4pt; font-weight: 700; color: #0f172a;">MTs Negeri 1 Jember</div>
+                        <div style="color: #475569;">PIC: <span style="font-weight: 500; color: #1e293b;">Ahmad Fauzi, S.Pd.</span></div>
+                        <div style="color: #475569;">WA: <span style="font-weight: 500; color: #1e293b;">0812-7777-8888</span></div>
                       </div>
                     </div>
                     <div class="col-5">
-                      <div class="p-2 rounded-2 bg-light border text-end" style="font-size: 6.5pt; line-height: 1.35;">
-                        <div class="text-muted fw-bold text-uppercase" style="font-size: 5.8pt;">STATUS PEMBAYARAN:</div>
-                        <div class="badge bg-success text-white my-1" style="font-size: 6.2pt;">LUNAS / VERIFIED</div>
-                        <div class="text-muted">Metode: Transfer BSI</div>
+                      <div class="p-2 rounded-2 bg-light border text-end" style="font-size: 6.2pt; line-height: 1.4;">
+                        <div style="font-size: 5.3pt; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">KODE REGISTRASI</div>
+                        <div class="font-monospace" style="font-weight: 600; color: #047857; font-size: 6.8pt;">SA26-DEMO</div>
+                        <div style="color: #64748b; font-size: 5.5pt;">Metode: Transfer Bank</div>
                       </div>
                     </div>
                   </div>
 
-                  <!-- Modern Sleek Table -->
-                  <table class="w-100 mb-2" style="border-collapse: collapse; font-size: 6.8pt;">
+                  <!-- Refined Business Item Table (Halus & Rincian Delegasi Terstruktur) -->
+                  <table class="w-100 mb-2.5" style="border-collapse: collapse; font-size: 6.3pt;">
                     <thead>
-                      <tr style="background-color: #f1f5f9; color: #334155; border-top: 1.5px solid #cbd5e1; border-bottom: 1.5px solid #cbd5e1;">
-                        <th style="padding: 4px 6px; font-weight: 700; text-align: left;">Layanan / Lomba</th>
-                        <th style="padding: 4px 6px; font-weight: 700; text-align: center; width: 70px;">Skema</th>
-                        <th style="padding: 4px 6px; font-weight: 700; text-align: right; width: 85px;">Jumlah</th>
+                      <tr style="background-color: #f8fafc; color: #475569; border-top: 1px solid #cbd5e1; border-bottom: 1.5px solid #cbd5e1;">
+                        <th style="padding: 5px 5px; font-weight: 600; font-size: 5.5pt; text-transform: uppercase; letter-spacing: 0.4px; text-align: left; width: 32%;">Layanan / Lomba</th>
+                        <th style="padding: 5px 5px; font-weight: 600; font-size: 5.5pt; text-transform: uppercase; letter-spacing: 0.4px; text-align: left;">Rincian Delegasi</th>
+                        <th style="padding: 5px 5px; font-weight: 600; font-size: 5.5pt; text-transform: uppercase; letter-spacing: 0.4px; text-align: right; width: 72px;">Biaya</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr style="border-bottom: 1px solid #f1f5f9;">
-                        <td style="padding: 5px 6px;">
-                          <strong style="color: #0f172a;">Olimpiade Matematika Terpadu</strong>
-                          <div class="d-flex align-items-center gap-1 mt-0.5" style="font-size: 5.8pt; color: #475569;">
-                            <span>Delegasi:</span>
-                            <strong style="color: #0f172a;">Rian Hidayat</strong>
-                            <span class="badge bg-light text-dark border px-1" style="font-size: 5.2pt;">Kelas 9A</span>
+                      <tr style="border-bottom: 1px solid #e2e8f0;">
+                        <td style="padding: 7px 5px; vertical-align: top;">
+                          <div style="font-weight: 600; color: #0f172a; font-size: 6.6pt;">Olimpiade Matematika</div>
+                          <div style="font-size: 5.3pt; color: #64748b; margin-top: 1px;">Reguler (Satuan)</div>
+                        </td>
+                        <td style="padding: 7px 5px; vertical-align: top;">
+                          <div style="font-size: 5pt; font-weight: 500; color: #64748b; text-transform: uppercase; margin-bottom: 2px;">2 Peserta Terdaftar</div>
+                          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 2px 0; border-bottom: 1px dashed #e2e8f0;">
+                            <span style="font-weight: 500; color: #1e293b; font-size: 6pt;"><span style="color: #94a3b8; font-weight: 400; margin-right: 3px;">01.</span>Rian Hidayat</span>
+                            <span style="font-size: 5pt; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; padding: 0.5px 4px; border-radius: 3px; white-space: nowrap;">Kelas 9A</span>
+                          </div>
+                          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding-top: 2px;">
+                            <span style="font-weight: 500; color: #1e293b; font-size: 6pt;"><span style="color: #94a3b8; font-weight: 400; margin-right: 3px;">02.</span>Siti Aisyah</span>
+                            <span style="font-size: 5pt; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; padding: 0.5px 4px; border-radius: 3px; white-space: nowrap;">Kelas 8B</span>
                           </div>
                         </td>
-                        <td style="padding: 5px 6px; text-align: center;">
-                          <span class="badge bg-light text-dark border">Reguler</span>
-                        </td>
-                        <td style="padding: 5px 6px; text-align: right; font-weight: 700;">Rp 60.000</td>
+                        <td style="padding: 7px 5px; vertical-align: top; text-align: right; font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums;">Rp 60.000</td>
                       </tr>
                     </tbody>
                   </table>
 
-                  <!-- Modern Calculation Card -->
-                  <div class="p-2 rounded-2 bg-light border mb-2" style="font-size: 6.8pt;">
-                    <div class="d-flex justify-content-between text-muted pb-1">
-                      <span>Subtotal Biaya</span>
-                      <span>Rp 60.000</span>
+                  <!-- Split Summary & Terbilang -->
+                  <div class="row g-2 mb-2 align-items-start">
+                    <div class="col-6">
+                      <div class="p-1.5 px-2 rounded-1" style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 2.5px solid #2563eb; font-size: 5.8pt; color: #1e293b;">
+                        <div style="font-size: 5pt; font-weight: 600; color: #1e40af; text-transform: uppercase;">Terbilang Pembayaran</div>
+                        <div style="font-style: italic; font-weight: 500;"># Enam Puluh Ribu Rupiah #</div>
+                      </div>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center p-1.5 rounded-1 border fw-bold" style="background-color: #ecfdf5; border-color: #a7f3d0 !important; color: #065f46;">
-                      <span style="font-size: 6.5pt; text-transform: uppercase; color: #065f46;">Total Akhir</span>
-                      <span style="color: #047857; font-size: 8.5pt;">Rp 60.000</span>
+                    <div class="col-6">
+                      <div class="p-1.5 rounded-2 bg-light border" style="font-size: 6pt;">
+                        <div class="d-flex justify-content-between text-muted pb-1">
+                          <span>Subtotal</span>
+                          <span style="font-weight: 500; color: #1e293b;">Rp 60.000</span>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center p-1 px-1.5 rounded-1 border" style="background-color: #ecfdf5; border-color: #a7f3d0 !important; color: #065f46;">
+                          <span style="font-size: 5.5pt; font-weight: 600; text-transform: uppercase;">Total Akhir</span>
+                          <span style="color: #047857; font-size: 7.5pt; font-weight: 700;">Rp 60.000</span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-
-                  <!-- Modern Terbilang Quote -->
-                  <div class="p-1.5 px-2 mb-2 rounded-1 bg-primary-subtle border border-primary-subtle" style="font-size: 6.2pt; color: #1e40af;">
-                    <span class="fw-bold">Terbilang:</span> <em>"# Enam Puluh Ribu Rupiah #"</em>
                   </div>
                 </div>
 
-                <!-- BOTTOM PORTION: SIGNATURE & OFFICIAL STEMPEL (SHARED LIVE PREVIEW) -->
-                <div>
-                  <div class="d-flex justify-content-between align-items-start mt-2 px-2 position-relative">
+                <!-- BOTTOM PORTION: SIGNATURE & OFFICIAL STEMPEL (SHARED LIVE PREVIEW — TANPA CAP LUNAS DI TEMA BISNIS) -->
+                <div class="mt-auto pt-2">
+                  <div class="d-grid gap-3 px-2 position-relative" style="grid-template-columns: 1fr 1fr; align-items: end;">
                     <!-- Sisi Kiri: Penyetor -->
-                    <div style="width: 140px; text-align: center; font-size: 6.8pt;">
-                      <div class="text-muted">&nbsp;</div>
-                      <div class="fw-bold mb-4">Penyetor / Pembina,</div>
-                      <div class="fw-bold text-decoration-underline">Ahmad Fauzi, S.Pd.</div>
-                      <div class="text-muted" style="font-size: 6pt;">MTs Negeri 1 Jember</div>
+                    <div class="d-flex flex-column align-items-center text-center" style="font-size: 6.4pt;">
+                      <div class="text-muted" style="font-size: 5.8pt; min-height: 12px;">&nbsp;</div>
+                      <div style="font-weight: 600; color: #334155;">Penyetor / Pembina Kontingen</div>
+                      <div style="height: 44px;"></div>
+                      <div style="font-weight: 600; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding: 0 8px 2px 8px; min-width: 115px;">Ahmad Fauzi, S.Pd.</div>
+                      <div class="text-muted mt-0.5" style="font-size: 5.5pt;">MTs Negeri 1 Jember</div>
                     </div>
 
-                    <!-- Sisi Kanan: Bendahara & Stempel Panitia -->
-                    <div style="width: 170px; text-align: center; font-size: 6.8pt; position: relative;">
-                      <div class="text-muted" style="font-size: 6.5pt;">{{ form.sig_city || 'Balung - Jember' }}, {{ todayFormatted }}</div>
-                      <div 
-                        class="fw-bold" 
-                        :style="{ 
-                          fontSize: '7pt', 
-                          marginBottom: form.stamp_type === 'qrcode' ? '4px' : '38px' 
-                        }"
-                      >
-                        {{ form.treasurer_role || 'Bendahara Pelaksana' }},<br>
-                        <span class="text-muted fw-normal" style="font-size: 5.8pt;">{{ form.treasurer_subrole || 'Semarak Aliyah XIV' }}</span>
+                    <!-- Sisi Kanan: Penandatangan Panitia & Stempel (Sinkron Database) -->
+                    <div class="d-flex flex-column align-items-center text-center position-relative" style="font-size: 6.4pt;">
+                      <div class="text-muted" style="font-size: 5.8pt; min-height: 12px;">{{ form.sig_city || 'Balung - Jember' }}, {{ todayFormatted }}</div>
+                      <div style="font-weight: 600; color: #334155;">
+                        {{ form.treasurer_role || 'Bendahara Pelaksana' }}
                       </div>
 
-                      <!-- Opsi A: QR Code Terverifikasi (Digital E-Seal & TTD Digital) -->
-                      <div 
-                        v-if="form.stamp_type === 'qrcode'"
-                        class="d-inline-flex flex-column align-items-center justify-content-center bg-white my-1.5"
-                        :style="{
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          border: `1.5px solid ${form.stamp_color}`,
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-                          transform: 'none',
-                          userSelect: 'none',
-                          zIndex: 2,
-                          textAlign: 'center'
-                        }"
-                      >
-                        <div style="font-size: 4pt; font-weight: 800; text-transform: uppercase; line-height: 1; margin-bottom: 2px;" :style="{ color: form.stamp_color }">
-                          {{ form.stamp_top_text || 'PANITIA SEMARAK XIV' }}
-                        </div>
-                        <div class="p-0.5 bg-white border rounded d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; border-color: #e2e8f0 !important;">
-                          <i class="ri-qr-code-line text-dark" style="font-size: 22px;"></i>
-                        </div>
-                        <div class="badge mt-0.5 d-flex align-items-center gap-0.5 px-1 py-0.5" :style="{ backgroundColor: form.stamp_color, color: '#fff', fontSize: '3.6pt', letterSpacing: '0.3px' }">
-                          <i class="ri-checkbox-circle-fill"></i> E-SEAL VERIFIED
-                        </div>
-                        <div class="font-monospace text-muted mt-0.5" style="font-size: 3.5pt; font-weight: 700;">
-                          SA-VERIFIED
-                        </div>
-                      </div>
-
-                      <!-- Opsi B: Stempel Kustom (Gambar atau Vektor Tradisional) -->
-                      <template v-else>
-                        <!-- Cap Stempel Gambar -->
+                      <div class="d-flex align-items-center justify-content-center position-relative w-100" style="height: 44px;">
+                        <!-- Opsi A: QR Code Terverifikasi -->
                         <div 
-                          v-if="form.stamp_mode === 'image' && previewStampImage"
-                          class="position-absolute"
+                          v-if="form.stamp_type === 'qrcode'"
+                          class="d-inline-flex align-items-center gap-1 bg-white"
                           :style="{
-                            top: '12px',
-                            left: '-10px',
-                            transform: `rotate(${form.stamp_rotation}deg)`,
-                            pointerEvents: 'none',
+                            padding: '2px 5px',
+                            borderRadius: '4px',
+                            border: `1px solid ${form.stamp_color}`,
                             userSelect: 'none',
                             zIndex: 2,
-                            opacity: 0.88
+                            textAlign: 'left'
                           }"
                         >
-                          <img 
-                            :src="previewStampImage" 
-                            alt="Stempel Panitia" 
-                            style="width: 66px; height: 66px; object-fit: contain;" 
-                          />
-                        </div>
-
-                        <!-- Stempel Vektor Digital -->
-                        <div 
-                          v-else
-                          class="position-absolute d-flex flex-column align-items-center justify-content-center"
-                          :style="{
-                            top: '12px',
-                            left: '-10px',
-                            width: '64px',
-                            height: '64px',
-                            borderRadius: '50%',
-                            border: `1.8px solid ${form.stamp_color}`,
-                            color: form.stamp_color,
-                            transform: `rotate(${form.stamp_rotation}deg)`,
-                            pointerEvents: 'none',
-                            userSelect: 'none',
-                            opacity: 0.88,
-                            zIndex: 2
-                          }"
-                        >
-                          <div 
-                            class="d-flex flex-column align-items-center justify-content-center text-center"
-                            :style="{
-                              width: '54px',
-                              height: '54px',
-                              borderRadius: '50%',
-                              border: `0.8px dashed ${form.stamp_color}`,
-                              padding: '1px'
-                            }"
-                          >
-                            <span style="font-size: 4.2pt; font-weight: 800; text-transform: uppercase; line-height: 1;">
-                              {{ form.stamp_top_text || 'SEMARAK ALIYAH XIV' }}
-                            </span>
-                            <span :style="{ color: form.stamp_color, fontSize: '6pt', margin: '1px 0' }">
-                              {{ form.stamp_center_text || '★' }}
-                            </span>
-                            <span style="font-size: 3.8pt; font-weight: 800; text-transform: uppercase; line-height: 1;">
-                              {{ form.stamp_bottom_text || 'MA WAHID HASYIM' }}
-                            </span>
+                          <div class="bg-white d-flex align-items-center justify-content-center" style="width: 24px; height: 24px;">
+                            <i class="ri-qr-code-line text-dark" style="font-size: 20px;"></i>
+                          </div>
+                          <div style="line-height: 1.15;">
+                            <div style="font-size: 4pt; font-weight: 700; text-transform: uppercase;" :style="{ color: form.stamp_color }">DIVERIFIKASI RESMI</div>
+                            <div style="font-size: 3.8pt; font-weight: 600; color: #334155;">{{ form.stamp_top_text || 'SEMARAK ALIYAH' }}</div>
                           </div>
                         </div>
-                      </template>
 
-                      <!-- Signature Image Layer (If present) -->
-                      <div 
-                        v-if="previewSignatureImage" 
-                        class="position-absolute"
-                        style="top: 24px; left: 16px; pointer-events: none; z-index: 1;"
-                      >
-                        <img :src="previewSignatureImage" alt="Signature" style="height: 34px; max-width: 90px; object-fit: contain;" />
+                        <!-- Opsi B: Stempel Kustom -->
+                        <template v-else>
+                          <div 
+                            v-if="form.stamp_mode === 'image' && previewStampImage"
+                            class="position-absolute"
+                            :style="{
+                              top: '50%',
+                              left: '50%',
+                              transform: `translate(-100%, -50%) rotate(${form.stamp_rotation}deg)`,
+                              pointerEvents: 'none',
+                              userSelect: 'none',
+                              zIndex: 2,
+                              opacity: 0.85
+                            }"
+                          >
+                            <img :src="previewStampImage" alt="Stempel Panitia" style="width: 50px; height: 50px; object-fit: contain;" />
+                          </div>
+
+                          <div 
+                            v-else
+                            class="position-absolute d-flex flex-column align-items-center justify-content-center"
+                            :style="{
+                              top: '50%',
+                              left: '50%',
+                              width: '48px',
+                              height: '48px',
+                              borderRadius: '50%',
+                              border: `1.5px solid ${form.stamp_color}`,
+                              color: form.stamp_color,
+                              transform: `translate(-105%, -50%) rotate(${form.stamp_rotation}deg)`,
+                              pointerEvents: 'none',
+                              userSelect: 'none',
+                              opacity: 0.85,
+                              zIndex: 2
+                            }"
+                          >
+                            <div 
+                              class="d-flex flex-column align-items-center justify-content-center text-center"
+                              :style="{
+                                width: '40px',
+                                height: '40px',
+                                borderRadius: '50%',
+                                border: `0.7px dashed ${form.stamp_color}`,
+                                padding: '1px'
+                              }"
+                            >
+                              <span style="font-size: 3.4pt; font-weight: 700; text-transform: uppercase; line-height: 1;">
+                                {{ form.stamp_top_text || 'SEMARAK ALIYAH' }}
+                              </span>
+                              <span :style="{ color: form.stamp_color, fontSize: '5pt', margin: '1px 0' }">
+                                {{ form.stamp_center_text || '★' }}
+                              </span>
+                              <span style="font-size: 3.2pt; font-weight: 700; text-transform: uppercase; line-height: 1;">
+                                {{ form.stamp_bottom_text || 'PANITIA' }}
+                              </span>
+                            </div>
+                          </div>
+                        </template>
+
+                        <!-- Signature Image Layer -->
+                        <img
+                          v-if="previewSignatureImage"
+                          :src="previewSignatureImage"
+                          alt="Signature"
+                          style="height: 34px; max-width: 90px; object-fit: contain; position: relative; z-index: 1;"
+                        />
                       </div>
 
-                      <div class="fw-bold text-decoration-underline" style="color: #0f172a; position: relative; z-index: 3;">
-                        {{ form.treasurer_name || 'M. Irfan Zidni, S.Pd.' }}
+                      <div style="font-weight: 600; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding: 0 8px 2px 8px; min-width: 115px; position: relative; z-index: 3;">
+                        {{ resolvedPreviewTreasurerName }}
                       </div>
-                      <div class="text-muted" style="font-size: 6pt; position: relative; z-index: 3;">
-                        {{ form.treasurer_role || 'Bendahara Pelaksana' }}
+                      <div v-if="resolvedPreviewSubrole" class="text-muted mt-0.5" style="font-size: 5.5pt; position: relative; z-index: 3;">
+                        {{ resolvedPreviewSubrole }}
                       </div>
                     </div>
                   </div>
 
-                  <!-- Catatan Kaki Dokumen -->
-                  <div class="d-flex justify-content-between align-items-center pt-1.5 mt-2 border-top text-muted" style="font-size: 5.5pt;">
-                    <span>{{ form.footer_note }}</span>
-                    <span class="font-monospace">SA-XIV/DEMO/PREVIEW</span>
+                  <!-- Catatan Kaki Dokumen (Rapi & Sinkron Nama Sekolah Database) -->
+                  <div class="d-flex justify-content-between align-items-end gap-2 pt-2 mt-3 border-top">
+                    <div class="flex-grow-1" style="min-width: 0;">
+                      <div style="font-size: 5.6pt; font-weight: 600; color: #1e293b; display: flex; align-items: center; gap: 3px; flex-wrap: wrap;">
+                        <i class="ri-shield-check-line text-success"></i>
+                        <span>{{ dbSchoolName }}</span>
+                        <span style="color: #cbd5e1;">•</span>
+                        <span style="font-weight: 500; color: #475569;">{{ dbEventName }}</span>
+                      </div>
+                      <div class="text-muted" style="font-size: 5.1pt; line-height: 1.4;">
+                        {{ resolvedPreviewFooterNote }}
+                      </div>
+                    </div>
+                    <div class="text-end flex-shrink-0 ps-2 border-start">
+                      <div class="font-monospace" style="font-size: 5.2pt; font-weight: 600; color: #334155;">DOC: SA-{{ dbEventEdition }}/SA26-DEMO</div>
+                      <div style="font-size: 4.8pt; color: #94a3b8;">Dicetak: {{ todayFormatted }} {{ nowTimeFormatted }}</div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1364,7 +1579,7 @@ const todayFormatted = computed(() => {
       <VelzonConfirmModal
         :show="isResetModalOpen"
         title="Kembalikan ke Standar Awal?"
-        message="Apakah Anda yakin ingin mengembalikan seluruh konfigurasi KOP Surat, Logo, Tema Desain, dan Stempel Invoice resmi ke standar bawaan sistem Semarak Aliyah XIV?"
+        :message="`Apakah Anda yakin ingin mengembalikan seluruh konfigurasi KOP Surat, Logo, Tema Desain, dan Stempel Invoice resmi ke standar bawaan sistem ${dbEventName}?`"
         confirmText="Ya, Reset Sekarang"
         cancelText="Batal"
         variant="danger"
@@ -1416,6 +1631,15 @@ const todayFormatted = computed(() => {
 .preview-paper-sheet .text-muted {
   color: #475569 !important;
 }
+.preview-paper-sheet .text-dark {
+  color: #0f172a !important;
+}
+.preview-paper-sheet .bg-light {
+  background-color: #f8fafc !important;
+}
+.preview-paper-sheet .bg-white {
+  background-color: #ffffff !important;
+}
 .preview-paper-sheet th {
   background-color: #f8fafc !important;
   color: #0f172a !important;
@@ -1423,5 +1647,73 @@ const todayFormatted = computed(() => {
 .preview-paper-sheet td {
   color: #1e293b !important;
   border-color: #cbd5e1 !important;
+}
+
+/* Preset Role Pills — High Contrast Light & Dark Mode (Rule 2 & 3) */
+.inv-preset-pill {
+  background-color: #f8fafc;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+.inv-preset-pill:hover {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+.inv-preset-pill-active,
+.inv-preset-pill-active:hover {
+  background-color: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+:global([data-bs-theme="dark"]) .inv-preset-pill,
+:global(.dark) .inv-preset-pill {
+  background-color: #1e293b;
+  color: #e2e8f0;
+  border-color: #475569;
+}
+:global([data-bs-theme="dark"]) .inv-preset-pill:hover,
+:global(.dark) .inv-preset-pill:hover {
+  background-color: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  border-color: #60a5fa;
+}
+:global([data-bs-theme="dark"]) .inv-preset-pill-active,
+:global(.dark) .inv-preset-pill-active {
+  background-color: #2563eb;
+  color: #ffffff;
+  border-color: #3b82f6;
+}
+
+/* High-contrast Badge & Info Pill Helpers for Light & Dark Modes (Rule 2 & 3) */
+.inv-contrast-badge,
+.inv-contrast-alert {
+  border-width: 1px;
+  border-style: solid;
+  font-weight: 600;
+}
+.inv-contrast-success {
+  background-color: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+.inv-contrast-warning {
+  background-color: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+:global([data-bs-theme="dark"]) .inv-contrast-success,
+:global(.dark) .inv-contrast-success {
+  background-color: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border-color: rgba(134, 239, 172, 0.38);
+}
+:global([data-bs-theme="dark"]) .inv-contrast-warning,
+:global(.dark) .inv-contrast-warning {
+  background-color: rgba(234, 179, 8, 0.2);
+  color: #fde047;
+  border-color: rgba(253, 224, 71, 0.38);
 }
 </style>

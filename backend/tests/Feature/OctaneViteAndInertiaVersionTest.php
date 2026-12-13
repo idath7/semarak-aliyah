@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Models\User;
 use App\Support\OctaneSafeVite;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Vite;
@@ -108,5 +109,38 @@ class OctaneViteAndInertiaVersionTest extends TestCase
         $this->assertStringContainsString('no-store', $cacheControl);
         $this->assertStringContainsString('no-cache', $cacheControl);
         $this->assertSame('no-cache', strtolower((string) $response->headers->get('Pragma')));
+        $this->assertStringNotContainsString('id="admin-boot-shell"', $response->getContent());
+    }
+
+    public function test_admin_page_renders_instant_boot_shell_preloads_page_chunk_and_avoids_duplicate_fonts(): void
+    {
+        $admin = User::create([
+            'name' => 'Super Admin Reload Test',
+            'email' => 'reload-admin@test.local',
+            'password' => bcrypt('password123'),
+            'role' => 'super_admin',
+            'is_active' => true,
+            'must_change_password' => false,
+        ]);
+
+        $response = $this->actingAs($admin, 'web')
+            ->withHeaders(['X-Portal-Type' => 'admin'])
+            ->get('/admin/pengaturan/kop-invoice');
+
+        $response->assertStatus(200);
+        $html = $response->getContent();
+
+        // 1. Instant Admin App Shell & anti-transition-flash class hadir sejak frame 0
+        $this->assertStringContainsString('admin-booting admin-no-transitions', $html);
+        $this->assertStringContainsString('id="admin-boot-shell"', $html);
+        $this->assertStringContainsString('id="admin-boot-shell-script"', $html);
+
+        // 2. Chunk halaman aktif dipreload langsung oleh @vite di <head> (tanpa waterfall)
+        $this->assertMatchesRegularExpression('/assets\/InvoiceCustomization-[A-Za-z0-9_-]+\.js/', $html);
+
+        // 3. Tidak ada duplikasi link fonts.css / remixicon.css eksternal pada rute Vite Admin
+        $this->assertStringNotContainsString('/assets/css/fonts.css', $html);
+        $this->assertStringNotContainsString('/assets/vendor/remixicon/remixicon.css', $html);
+        $this->assertStringNotContainsString('/assets/vendor/boxicons/css/boxicons.min.css', $html);
     }
 }

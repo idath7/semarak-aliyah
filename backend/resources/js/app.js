@@ -1,7 +1,6 @@
-import { createApp, h } from 'vue';
+import { createApp, h, nextTick } from 'vue';
 import { createInertiaApp, router } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
-import 'remixicon/fonts/remixicon.css';
 import { initEcho } from './echo';
 import CustomSelect from './Components/CustomSelect.vue';
 import vTooltip from './Directives/vTooltip';
@@ -93,9 +92,19 @@ createInertiaApp({
         app.directive('tooltip', vTooltip);
         app.config.globalProperties.$echo = window.Echo;
         app.mount(el);
-        try {
-            window.dispatchEvent(new CustomEvent('semarak:page-ready'));
-        } catch (e) {}
+        const signalPageReady = () => {
+            try {
+                window.__semarakPageReady = true;
+                window.dispatchEvent(new CustomEvent('semarak:page-ready'));
+            } catch (e) {}
+        };
+        nextTick(() => {
+            if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(signalPageReady);
+            } else {
+                signalPageReady();
+            }
+        });
         return app;
     },
     progress: {

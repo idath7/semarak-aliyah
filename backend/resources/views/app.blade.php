@@ -1,5 +1,12 @@
+@php
+    $isViteAppRoute = request()->is('admin*') || request()->is('operasional*') || request()->is('login*') || request()->is('pendaftar*') || request()->is('formulir*');
+    $inertiaComponent = is_array($page ?? null) ? ($page['component'] ?? null) : null;
+    $showAdminBootShell = (request()->is('admin') || request()->is('admin/*'))
+        && ! str_starts_with((string) $inertiaComponent, 'Auth/')
+        && (string) $inertiaComponent !== 'Admin/Operasional';
+@endphp
 <!DOCTYPE html>
-<html lang="id" data-layout="vertical" data-topbar="{{ (request()->is('admin*') || request()->is('operasional*') || request()->is('login*') || request()->is('pendaftar*')) ? 'dark' : 'light' }}" data-sidebar="dark" data-sidebar-size="lg" data-bs-theme="{{ (request()->is('admin*') || request()->is('operasional*') || request()->is('login*') || request()->is('pendaftar*')) ? 'dark' : 'light' }}">
+<html lang="id" class="{{ $showAdminBootShell ? 'admin-booting admin-no-transitions' : '' }}" data-layout="vertical" data-topbar="{{ $isViteAppRoute ? 'dark' : 'light' }}" data-sidebar="dark" data-sidebar-size="lg" data-bs-theme="{{ $isViteAppRoute ? 'dark' : 'light' }}">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
@@ -95,14 +102,15 @@
     <meta name="twitter:description" content="{{ $ogDesc }}" />
     <meta name="twitter:image" content="{{ $ogImage . $ogImageVersion }}" />
 
-    <!-- Local Offline Fonts & Icons (Available Offline-First) -->
-    <link rel="stylesheet" href="/assets/css/fonts.css">
-    <link rel="stylesheet" href="/assets/vendor/remixicon/remixicon.css">
-    <link rel="stylesheet" href="/assets/vendor/boxicons/css/boxicons.min.css">
+    @if(!$isViteAppRoute)
+        <!-- Local Offline Fonts & Icons untuk Portal Publik (Rute Vite sudah membundelnya secara kanonis di app.css) -->
+        <link rel="stylesheet" href="/assets/css/fonts.css">
+        <link rel="stylesheet" href="/assets/vendor/remixicon/remixicon.css">
+        <link rel="stylesheet" href="/assets/vendor/boxicons/css/boxicons.min.css">
+    @endif
 
-
-    @if(request()->is('admin*') || request()->is('operasional*') || request()->is('login*') || request()->is('pendaftar*') || request()->is('formulir*'))
-        <!-- Admin, Operasional, Pendaftar & Formulir Pendaftaran Assets (Synchronous Theme Restorer) -->
+    @if($isViteAppRoute)
+        <!-- Admin, Operasional, Pendaftar & Formulir Pendaftaran Assets (Synchronous Theme & Sidebar Restorer) -->
         <script>
             (function() {
                 try {
@@ -110,9 +118,7 @@
                     var isFormulir = window.location.pathname.startsWith('/formulir');
                     var t = isFormulir
                         ? (localStorage.getItem('semarak_theme') || 'light')
-                        : (isPendaftar 
-                            ? (localStorage.getItem('semarak_theme') || localStorage.getItem('velzon_theme_v2') || 'dark')
-                            : (localStorage.getItem('velzon_theme_v2') || localStorage.getItem('semarak_theme') || 'dark'));
+                        : (localStorage.getItem('semarak_theme') || localStorage.getItem('velzon_theme_v2') || 'dark');
                     if (t !== 'dark' && t !== 'light') {
                         t = isFormulir ? 'light' : 'dark';
                     }
@@ -120,17 +126,210 @@
                     document.documentElement.setAttribute('data-topbar', t === 'dark' ? 'dark' : 'light');
                     document.documentElement.setAttribute('data-sidebar', 'dark');
                     document.documentElement.style.colorScheme = t;
+                    var isCollapsed = localStorage.getItem('velzon_sidebar_collapsed') === '1';
+                    document.documentElement.setAttribute('data-sidebar-size', isCollapsed ? 'sm' : 'lg');
                     if (t === 'dark') {
                         document.documentElement.style.backgroundColor = isFormulir ? '#09110d' : '#0b0f19';
                         document.documentElement.classList.add('dark');
                     } else {
-                        document.documentElement.style.backgroundColor = isFormulir ? '#f7faf7' : '#f3f3f9';
+                        document.documentElement.style.backgroundColor = isFormulir ? '#f7faf7' : (isPendaftar ? '#f8fafc' : '#f3f3f9');
                         document.documentElement.classList.remove('dark');
                     }
                 } catch(e) {}
             })();
         </script>
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @php
+            $viteEntries = ['resources/css/app.css', 'resources/js/app.js'];
+            if (!empty($inertiaComponent)) {
+                $pageEntry = "resources/js/Pages/{$inertiaComponent}.vue";
+                $viteService = app(\Illuminate\Foundation\Vite::class);
+                if (method_exists($viteService, 'hasEntry') && $viteService->hasEntry($pageEntry)) {
+                    $viteEntries[] = $pageEntry;
+                }
+            }
+        @endphp
+        @vite($viteEntries)
+        @if($showAdminBootShell)
+            <style id="admin-boot-shell-style">
+                html.admin-no-transitions *,
+                html.admin-no-transitions *::before,
+                html.admin-no-transitions *::after {
+                    transition: none !important;
+                }
+                html.admin-booting #app {
+                    opacity: 0;
+                }
+                html.admin-ready #app {
+                    opacity: 1;
+                    transition: opacity 0.14s ease-out;
+                }
+                #admin-boot-shell {
+                    position: fixed;
+                    inset: 0;
+                    z-index: 99990;
+                    pointer-events: none;
+                    opacity: 1;
+                    transition: opacity 0.16s ease-out;
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                }
+                #admin-boot-shell.is-hiding {
+                    opacity: 0;
+                }
+                .abs-progress-bar {
+                    position: fixed;
+                    top: 0;
+                    left: 0;
+                    right: 0;
+                    height: 2px;
+                    z-index: 99999;
+                    overflow: hidden;
+                    background: transparent;
+                }
+                .abs-progress-bar::after {
+                    content: "";
+                    position: absolute;
+                    top: 0;
+                    left: -40%;
+                    width: 45%;
+                    height: 100%;
+                    background: linear-gradient(90deg, transparent, #3b82f6, #10b981, transparent);
+                    animation: absSlide 0.9s ease-in-out infinite;
+                }
+                @keyframes absSlide {
+                    0% { left: -45%; }
+                    100% { left: 105%; }
+                }
+                .abs-sidebar {
+                    position: fixed;
+                    top: 0;
+                    bottom: 0;
+                    left: 0;
+                    width: 250px;
+                    background: #111827;
+                    border-right: 1px solid rgba(255, 255, 255, 0.08);
+                    display: flex;
+                    flex-direction: column;
+                }
+                html[data-sidebar-size="sm"] .abs-sidebar {
+                    width: 70px;
+                }
+                .abs-brand {
+                    height: 70px;
+                    background: #0f172a;
+                    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 10px;
+                    padding: 0 16px;
+                }
+                .abs-brand img {
+                    width: 32px;
+                    height: 32px;
+                    object-fit: contain;
+                }
+                .abs-brand-pill {
+                    height: 12px;
+                    width: 112px;
+                    border-radius: 6px;
+                    background: rgba(255, 255, 255, 0.12);
+                }
+                html[data-sidebar-size="sm"] .abs-brand-pill,
+                html[data-sidebar-size="sm"] .abs-nav-text {
+                    display: none;
+                }
+                .abs-nav-list {
+                    padding: 18px 14px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 12px;
+                }
+                .abs-nav-item {
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    padding: 6px 8px;
+                }
+                .abs-nav-dot {
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 5px;
+                    background: rgba(148, 163, 184, 0.16);
+                    flex-shrink: 0;
+                }
+                .abs-nav-text {
+                    height: 10px;
+                    border-radius: 5px;
+                    background: rgba(148, 163, 184, 0.14);
+                    flex: 1;
+                }
+                .abs-topbar {
+                    position: fixed;
+                    top: 0;
+                    right: 0;
+                    left: 250px;
+                    height: 70px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 0 24px;
+                    background: #ffffff;
+                    border-bottom: 1px solid #e9ebec;
+                }
+                html[data-sidebar-size="sm"] .abs-topbar {
+                    left: 70px;
+                }
+                html[data-bs-theme="dark"] .abs-topbar {
+                    background: #111827;
+                    border-bottom-color: rgba(255, 255, 255, 0.1);
+                }
+                .abs-main {
+                    position: fixed;
+                    top: 70px;
+                    right: 0;
+                    bottom: 0;
+                    left: 250px;
+                    padding: 24px;
+                    background: #f3f3f9;
+                    overflow: hidden;
+                }
+                html[data-sidebar-size="sm"] .abs-main {
+                    left: 70px;
+                }
+                html[data-bs-theme="dark"] .abs-main {
+                    background: #0b0f19;
+                }
+                .abs-skel-bar {
+                    border-radius: 8px;
+                    background: rgba(148, 163, 184, 0.16);
+                }
+                html[data-bs-theme="dark"] .abs-skel-bar {
+                    background: rgba(148, 163, 184, 0.12);
+                }
+                .abs-skel-card {
+                    border-radius: 12px;
+                    background: #ffffff;
+                    border: 1px solid #e9ebec;
+                    padding: 18px;
+                }
+                html[data-bs-theme="dark"] .abs-skel-card {
+                    background: #111827;
+                    border-color: rgba(255, 255, 255, 0.08);
+                }
+                .abs-skel-grid {
+                    display: grid;
+                    grid-template-columns: repeat(4, minmax(0, 1fr));
+                    gap: 16px;
+                    margin-top: 18px;
+                    margin-bottom: 18px;
+                }
+                @media (max-width: 991.98px) {
+                    .abs-sidebar { display: none; }
+                    .abs-topbar, .abs-main { left: 0 !important; }
+                    .abs-skel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                }
+            </style>
+        @endif
         @if(request()->is('formulir*'))
             <style>
                 [data-bs-theme="dark"] body {
@@ -710,6 +909,74 @@
                 document.addEventListener('inertia:finish', dismissPreloader);
 
                 setTimeout(dismissPreloader, 2500);
+            })();
+        </script>
+    @endif
+
+    @if($showAdminBootShell)
+        <!-- Instant Admin App Shell (Zero-Blink Frame 0 Geometry matching VelzonLayout) -->
+        <div id="admin-boot-shell" aria-hidden="true">
+            <div class="abs-progress-bar"></div>
+            <aside class="abs-sidebar">
+                <div class="abs-brand">
+                    <img src="/assets/img/logo.png" alt="Logo" />
+                    <div class="abs-brand-pill"></div>
+                </div>
+                <div class="abs-nav-list">
+                    <div class="abs-nav-item"><div class="abs-nav-dot"></div><div class="abs-nav-text" style="max-width: 72%;"></div></div>
+                    <div class="abs-nav-item"><div class="abs-nav-dot"></div><div class="abs-nav-text" style="max-width: 85%;"></div></div>
+                    <div class="abs-nav-item"><div class="abs-nav-dot"></div><div class="abs-nav-text" style="max-width: 65%;"></div></div>
+                    <div class="abs-nav-item"><div class="abs-nav-dot"></div><div class="abs-nav-text" style="max-width: 78%;"></div></div>
+                    <div class="abs-nav-item"><div class="abs-nav-dot"></div><div class="abs-nav-text" style="max-width: 60%;"></div></div>
+                    <div class="abs-nav-item"><div class="abs-nav-dot"></div><div class="abs-nav-text" style="max-width: 80%;"></div></div>
+                </div>
+            </aside>
+            <div class="abs-topbar">
+                <div class="abs-skel-bar" style="width: 190px; height: 34px; border-radius: 999px;"></div>
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="abs-skel-bar" style="width: 32px; height: 32px; border-radius: 50%;"></div>
+                    <div class="abs-skel-bar" style="width: 110px; height: 32px; border-radius: 8px;"></div>
+                </div>
+            </div>
+            <div class="abs-main">
+                <div class="abs-skel-bar" style="width: 240px; height: 22px;"></div>
+                <div class="abs-skel-grid">
+                    <div class="abs-skel-card" style="height: 88px;"></div>
+                    <div class="abs-skel-card" style="height: 88px;"></div>
+                    <div class="abs-skel-card" style="height: 88px;"></div>
+                    <div class="abs-skel-card" style="height: 88px;"></div>
+                </div>
+                <div class="abs-skel-card" style="height: 320px;"></div>
+            </div>
+        </div>
+        <script id="admin-boot-shell-script">
+            (function() {
+                var done = false;
+                function revealAdminApp() {
+                    if (done) return;
+                    done = true;
+                    var html = document.documentElement;
+                    html.classList.remove('admin-booting');
+                    html.classList.add('admin-ready');
+                    var shell = document.getElementById('admin-boot-shell');
+                    if (shell) {
+                        shell.classList.add('is-hiding');
+                        setTimeout(function() {
+                            if (shell.parentNode) shell.parentNode.removeChild(shell);
+                        }, 180);
+                    }
+                    requestAnimationFrame(function() {
+                        requestAnimationFrame(function() {
+                            html.classList.remove('admin-no-transitions');
+                        });
+                    });
+                }
+                if (window.__semarakPageReady) {
+                    revealAdminApp();
+                } else {
+                    window.addEventListener('semarak:page-ready', revealAdminApp, { once: true });
+                }
+                setTimeout(revealAdminApp, 1200);
             })();
         </script>
     @endif

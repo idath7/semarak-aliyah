@@ -192,23 +192,19 @@ export function useTableSession(pageKey, options = {}) {
       }, { deep: true });
     }
 
-    // Pulihkan posisi scroll atau sorot baris terakhir dilihat saat komponen selesai dirender
+    // Pulihkan posisi scroll atau sorot baris terakhir dilihat langsung pada nextTick (bebas loncatan tertunda)
     onMounted(() => {
       nextTick(() => {
         if (lastViewedId.value !== null && lastViewedId.value !== undefined) {
           const safeId = String(lastViewedId.value).replace(/["\\]/g, '\\$&');
           const el = document.querySelector(`[data-session-row-id="${safeId}"]`);
           if (el) {
-            setTimeout(() => {
-              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }, 80);
+            el.scrollIntoView({ behavior: 'instant', block: 'center' });
             return;
           }
         }
         if (restoreScroll && restoredScrollY.value > 0 && typeof window !== 'undefined') {
-          setTimeout(() => {
-            window.scrollTo({ top: restoredScrollY.value, behavior: 'auto' });
-          }, 60);
+          window.scrollTo({ top: restoredScrollY.value, behavior: 'auto' });
         }
       });
     });

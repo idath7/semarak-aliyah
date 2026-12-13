@@ -112,6 +112,27 @@ class OctaneSafeVite extends Vite
     }
 
     /**
+     * Periksa apakah sebuah entry asset (mis. halaman Inertia) tersedia di manifest aktif
+     * atau di filesystem saat mode Vite hot dev, tanpa melempar exception.
+     */
+    public function hasEntry(string $entry, ?string $buildDirectory = null): bool
+    {
+        $buildDirectory ??= $this->buildDirectory;
+
+        if ($this->isRunningHot()) {
+            return is_file(base_path($entry));
+        }
+
+        try {
+            $manifest = $this->manifest($buildDirectory);
+
+            return isset($manifest[$entry]);
+        } catch (ViteManifestNotFoundException $e) {
+            return false;
+        }
+    }
+
+    /**
      * Kosongkan seluruh cache statis manifest (berguna untuk pengujian / flush manual).
      */
     public static function clearManifestCache(): void

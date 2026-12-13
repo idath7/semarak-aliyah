@@ -103,7 +103,8 @@ watch(() => page.props.flash?.error, (val) => {
   }
 }, { immediate: true });
 
-const isSidebarCollapsed = ref(false);
+const initialSidebarCollapsed = typeof localStorage !== 'undefined' && localStorage.getItem('velzon_sidebar_collapsed') === '1';
+const isSidebarCollapsed = ref(initialSidebarCollapsed);
 const isMobileSidebarOpen = ref(false);
 const { isDark: isDarkTheme, toggleTheme, initTheme } = useTheme();
 const isUserDropdownOpen = ref(false);
@@ -123,29 +124,25 @@ function restoreSidebarPosition() {
     const scrollEl = sidebarScrollRef.value;
     if (!scrollEl) return;
 
-    // 1. Pulihkan posisi scroll terakhir dari sessionStorage
+    // 1. Pulihkan posisi scroll terakhir dari sessionStorage secara instan
     const savedScroll = sessionStorage.getItem('velzon_sidebar_scroll_top');
     if (savedScroll !== null) {
       scrollEl.scrollTop = parseInt(savedScroll, 10);
     }
 
-    // 2. Berikan auto-focus lembut ke menu yang sedang aktif jika berada di luar pandangan
-    setTimeout(() => {
-      if (!scrollEl) return;
-      const activeEl = scrollEl.querySelector('.navbar-nav .nav-link.active') || 
-                       scrollEl.querySelector('.navbar-nav .active');
-      if (activeEl) {
-        const containerRect = scrollEl.getBoundingClientRect();
-        const elRect = activeEl.getBoundingClientRect();
+    // 2. Pastikan menu aktif berada dalam viewport tanpa jeda setTimeout yang memicu loncatan visual
+    const activeEl = scrollEl.querySelector('.navbar-nav .nav-link.active') ||
+                     scrollEl.querySelector('.navbar-nav .active');
+    if (activeEl) {
+      const containerRect = scrollEl.getBoundingClientRect();
+      const elRect = activeEl.getBoundingClientRect();
 
-        // Jika menu aktif berada di luar viewport container scroll (terlalu atas atau terlalu bawah)
-        const isOutOfView = (elRect.top < containerRect.top) || (elRect.bottom > containerRect.bottom);
-        if (isOutOfView) {
-          activeEl.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-          sessionStorage.setItem('velzon_sidebar_scroll_top', String(scrollEl.scrollTop));
-        }
+      const isOutOfView = (elRect.top < containerRect.top) || (elRect.bottom > containerRect.bottom);
+      if (isOutOfView) {
+        activeEl.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        sessionStorage.setItem('velzon_sidebar_scroll_top', String(scrollEl.scrollTop));
       }
-    }, 60);
+    }
   });
 }
 
@@ -161,6 +158,10 @@ function toggleSidebar() {
     isMobileSidebarOpen.value = !isMobileSidebarOpen.value;
   } else {
     isSidebarCollapsed.value = !isSidebarCollapsed.value;
+    try {
+      localStorage.setItem('velzon_sidebar_collapsed', isSidebarCollapsed.value ? '1' : '0');
+      document.documentElement.setAttribute('data-sidebar-size', isSidebarCollapsed.value ? 'sm' : 'lg');
+    } catch (e) {}
   }
 }
 

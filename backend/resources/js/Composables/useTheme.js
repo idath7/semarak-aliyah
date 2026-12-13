@@ -1,5 +1,14 @@
 import { ref, computed } from 'vue';
 
+function readSavedTheme() {
+  if (typeof localStorage === 'undefined') return null;
+  const isFormulir = typeof window !== 'undefined' && window.location.pathname.startsWith('/formulir');
+  const saved = isFormulir
+    ? localStorage.getItem('semarak_theme')
+    : (localStorage.getItem('semarak_theme') || localStorage.getItem('velzon_theme_v2'));
+  return (saved === 'dark' || saved === 'light') ? saved : null;
+}
+
 let initialTheme = 'dark';
 if (typeof document !== 'undefined') {
   const domTheme = document.documentElement.getAttribute('data-bs-theme');
@@ -7,11 +16,9 @@ if (typeof document !== 'undefined') {
     initialTheme = domTheme;
   }
 }
-if (typeof localStorage !== 'undefined') {
-  const saved = localStorage.getItem('semarak_theme') || localStorage.getItem('velzon_theme_v2');
-  if (saved === 'dark' || saved === 'light') {
-    initialTheme = saved;
-  }
+const savedInitial = readSavedTheme();
+if (savedInitial) {
+  initialTheme = savedInitial;
 }
 const currentTheme = ref(initialTheme);
 
@@ -52,18 +59,18 @@ function applyTheme(theme) {
 
 export function useTheme() {
   function initTheme() {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem('semarak_theme') || localStorage.getItem('velzon_theme_v2');
-      if (saved === 'dark' || saved === 'light') {
-        applyTheme(saved);
-        return saved;
-      }
-    }
+    const saved = readSavedTheme();
     const isPortalRoute = typeof window !== 'undefined' && 
       (window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/pendaftar') || window.location.pathname.startsWith('/operasional'));
-    const defaultTheme = isPortalRoute ? 'dark' : 'light';
-    applyTheme(defaultTheme);
-    return defaultTheme;
+    const targetTheme = saved || (isPortalRoute ? 'dark' : 'light');
+
+    if (typeof document !== 'undefined' && document.documentElement.getAttribute('data-bs-theme') === targetTheme) {
+      currentTheme.value = targetTheme;
+      return targetTheme;
+    }
+
+    applyTheme(targetTheme);
+    return targetTheme;
   }
 
   function toggleTheme() {

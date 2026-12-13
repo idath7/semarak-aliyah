@@ -444,18 +444,22 @@ function submitSettings() {
 // Main Segmented Navigation Tab & Session Last View
 const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const restoredSession = restoreState({
+  tab: 'logs',
   type: 'all',
   status: 'all',
   search: '',
   perPage: 20,
+  page: 1,
 }, {
+  tab: urlParams.get('tab') || undefined,
   type: urlParams.get('type') || props.filters?.type,
   status: urlParams.get('status') || props.filters?.status,
   search: urlParams.get('search') || props.filters?.search,
   perPage: urlParams.get('per_page') ? Number(urlParams.get('per_page')) : props.filters?.per_page,
+  page: urlParams.get('page') ? Number(urlParams.get('page')) : (props.logs?.current_page || 1),
 });
 
-const activeMainTab = ref(urlParams.get('tab') || 'logs');
+const activeMainTab = ref(restoredSession.tab || 'logs');
 
 function setMainTab(tab) {
   activeMainTab.value = tab;
@@ -487,17 +491,27 @@ const filterType = ref(restoredSession.type || 'all');
 const filterStatus = ref(restoredSession.status || 'all');
 const searchQuery = ref(restoredSession.search || '');
 const perPage = ref(Number(restoredSession.perPage || 20));
+const currentLogPage = ref(Number(restoredSession.page || 1));
 
 bindWatchers({
+  tab: activeMainTab,
   type: filterType,
   status: filterStatus,
   search: searchQuery,
   perPage,
+  page: currentLogPage,
+});
+
+watch(() => props.logs?.current_page, (p) => {
+  if (p && Number(p) !== currentLogPage.value) {
+    currentLogPage.value = Number(p);
+  }
 });
 
 let searchDebounceTimer = null;
 
 function applyLogFilter(pageNum = 1) {
+  currentLogPage.value = Number(pageNum) || 1;
   router.get(
     '/admin/pengaturan/wa-gateway',
     {
@@ -506,7 +520,7 @@ function applyLogFilter(pageNum = 1) {
       status: filterStatus.value,
       search: searchQuery.value,
       per_page: perPage.value,
-      page: pageNum,
+      page: currentLogPage.value,
     },
     { preserveState: true, preserveScroll: true, only: ['logs', 'filters'] }
   );
@@ -514,17 +528,25 @@ function applyLogFilter(pageNum = 1) {
 
 function goToLogPage(url) {
   if (!url) return;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    const p = Number(parsed.searchParams.get('page') || 1);
+    currentLogPage.value = p;
+  } catch (e) {}
   router.get(url, {}, { preserveState: true, preserveScroll: true, only: ['logs', 'filters'] });
 }
 
 onMounted(() => {
-  if (activeMainTab.value === 'server' && sessionsList.value.length === 0 && !hasTriedSessionFetch.value) {
+  if ((activeMainTab.value === 'server' || activeMainTab.value === 'automation') && sessionsList.value.length === 0 && !hasTriedSessionFetch.value) {
     refreshSessions(false);
   }
-  // Sinkronkan filter session last view bila belum ada di URL saat kembali ke halaman
-  const hasQueryFilter = urlParams.has('type') || urlParams.has('status') || urlParams.has('search') || urlParams.has('per_page');
-  if (!hasQueryFilter && (filterType.value !== 'all' || filterStatus.value !== 'all' || searchQuery.value !== '' || perPage.value !== 20)) {
-    applyLogFilter(1);
+  if (activeMainTab.value === 'automation' && form.wa_notify_admin_group === '1' && groupsList.value.length === 0 && !hasTriedGroupFetch.value) {
+    refreshGroups(false);
+  }
+  // Sinkronkan filter & halaman session last view bila belum ada di URL saat kembali ke halaman
+  const hasQueryFilter = urlParams.has('type') || urlParams.has('status') || urlParams.has('search') || urlParams.has('per_page') || urlParams.has('page');
+  if (!hasQueryFilter && (filterType.value !== 'all' || filterStatus.value !== 'all' || searchQuery.value !== '' || perPage.value !== 20 || currentLogPage.value > 1)) {
+    applyLogFilter(currentLogPage.value);
   }
 });
 
@@ -548,11 +570,12 @@ watch(searchQuery, () => {
 });
 
 function resetLogFilter() {
-  resetSession();
   filterType.value = 'all';
   filterStatus.value = 'all';
   searchQuery.value = '';
   perPage.value = 20;
+  currentLogPage.value = 1;
+  resetSession();
   applyLogFilter(1);
 }
 

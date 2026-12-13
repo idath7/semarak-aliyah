@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { Head, router, Link } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useTableSession } from '@/Composables/useTableSession';
@@ -17,7 +17,7 @@ const props = defineProps({
 
 const { success, error } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
-const { hasSavedSession, restoreState, bindWatchers, resetSession } = useTableSession('master-schools');
+const { lastViewedId, hasSavedSession, restoreState, bindWatchers, markLastViewed, resetSession } = useTableSession('master-schools');
 
 function isRegistered(name) {
   if (!name || !props.registered_schools || props.registered_schools.length === 0) return false;
@@ -36,34 +36,51 @@ const restored = restoreState({
   jenjang: '',
   status: '',
   kecamatan: '',
-}, props.filters);
+  page: 1,
+}, {
+  ...(props.filters || {}),
+  page: props.schools?.current_page || 1,
+});
 
 const searchInput = ref(restored.search || '');
 const jenjangFilter = ref(restored.jenjang || '');
 const statusFilter = ref(restored.status || '');
 const kecamatanFilter = ref(restored.kecamatan || '');
+const currentPage = ref(Number(restored.page) || 1);
 
 bindWatchers({
   search: searchInput,
   jenjang: jenjangFilter,
   status: statusFilter,
   kecamatan: kecamatanFilter,
+  page: currentPage,
+});
+
+watch(() => props.schools?.current_page, (p) => {
+  if (p && Number(p) !== currentPage.value) {
+    currentPage.value = Number(p);
+  }
 });
 
 onMounted(() => {
   if (typeof window !== 'undefined' && window.location.search === '' && hasSavedSession.value) {
-    if (searchInput.value || jenjangFilter.value || statusFilter.value || kecamatanFilter.value) {
-      applyFilters();
+    if (searchInput.value || jenjangFilter.value || statusFilter.value || kecamatanFilter.value || currentPage.value > 1) {
+      applyFilters({ page: currentPage.value });
     }
   }
 });
 
-function applyFilters() {
+function applyFilters(opts = {}) {
+  const targetPage = (opts && typeof opts === 'object' && typeof opts.page === 'number' && opts.page > 1)
+    ? opts.page
+    : undefined;
+  currentPage.value = targetPage || 1;
   router.get('/admin/sekolah', {
     search: searchInput.value || undefined,
     jenjang: jenjangFilter.value || undefined,
     status: statusFilter.value || undefined,
     kecamatan: kecamatanFilter.value || undefined,
+    page: targetPage,
   }, {
     preserveState: true,
     replace: true,
@@ -75,6 +92,7 @@ function resetFilters() {
   jenjangFilter.value = '';
   statusFilter.value = '';
   kecamatanFilter.value = '';
+  currentPage.value = 1;
   resetSession();
   router.get('/admin/sekolah');
 }
@@ -109,6 +127,7 @@ function openCreateModal() {
 }
 
 function openEditModal(school) {
+  markLastViewed(school.id);
   isEditing.value = true;
   form.value = {
     id: school.id,
@@ -890,7 +909,12 @@ const filterKecamatanOptions = computed(() => {
                 </td>
               </tr>
 
-              <tr v-for="(school, index) in schools.data" :key="school.id">
+              <tr
+                v-for="(school, index) in schools.data"
+                :key="school.id"
+                :data-session-row-id="school.id"
+                :class="{ 'table-last-viewed': String(lastViewedId) === String(school.id) }"
+              >
                 <!-- Checkbox -->
                 <td class="text-center">
                   <input 

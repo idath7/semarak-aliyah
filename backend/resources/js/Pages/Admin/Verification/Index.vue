@@ -2,13 +2,23 @@
 import { ref } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   registrations: Array,
   stats: Object,
 });
 
-const selectedItem = ref(props.registrations?.[0] || null);
+const { restoreState, bindWatchers, markLastViewed } = useTableSession('admin-verification');
+const restored = restoreState({
+  selectedItemId: null,
+});
+const initialSelected = restored.selectedItemId
+  ? (props.registrations?.find(r => String(r.id) === String(restored.selectedItemId)) || props.registrations?.[0] || null)
+  : (props.registrations?.[0] || null);
+const selectedItem = ref(initialSelected);
+const selectedItemId = ref(initialSelected?.id || null);
+bindWatchers({ selectedItemId });
 
 const verifyForm = useForm({
   registration_status: 'Terverifikasi',
@@ -19,6 +29,8 @@ const verifyForm = useForm({
 
 function selectForReview(item) {
   selectedItem.value = item;
+  selectedItemId.value = item?.id || null;
+  if (item?.id) markLastViewed(item.id);
   verifyForm.registration_status = item.registration_status || 'Menunggu Verifikasi';
   verifyForm.payment_status = item.payment_status || 'Menunggu Verifikasi';
   verifyForm.status = item.payment_status;

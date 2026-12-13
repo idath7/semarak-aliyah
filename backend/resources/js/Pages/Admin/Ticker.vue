@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import KustomisasiLayout from '@/Layouts/KustomisasiLayout.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   settings: {
@@ -12,6 +13,10 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { restoreState, bindWatchers } = useTableSession('ticker');
+const restored = restoreState({
+  previewDarkMode: false,
+});
 
 // Default Phrases
 const defaultPhrases = [
@@ -40,7 +45,11 @@ const form = ref({
 });
 
 const isSaving = ref(false);
-const previewDarkMode = ref(false);
+const previewDarkMode = ref(Boolean(restored.previewDarkMode));
+
+bindWatchers({
+  previewDarkMode,
+});
 
 // Font Family Options
 const fontOptions = [

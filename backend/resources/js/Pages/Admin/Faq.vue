@@ -657,6 +657,7 @@ import { Head, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import RichTextEditor from '@/Components/RichTextEditor.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   faqs: {
@@ -670,9 +671,17 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('faq');
+const restored = restoreState({
+  search: '',
+  category: 'all',
+  status: 'all',
+  expandedFaqIds: [],
+  isSettingsCollapsed: true,
+});
 
 // 1. Settings State
-const isSettingsCollapsed = ref(true);
+const isSettingsCollapsed = ref(restored.isSettingsCollapsed !== undefined ? Boolean(restored.isSettingsCollapsed) : true);
 const isSavingSettings = ref(false);
 
 const settingsForm = ref({
@@ -698,10 +707,18 @@ function saveSettings() {
 }
 
 // 2. Search & Filter State
-const searchQuery = ref('');
-const filterCategory = ref('all');
-const filterStatus = ref('all');
-const expandedFaqIds = ref([]);
+const searchQuery = ref(restored.search || '');
+const filterCategory = ref(restored.category || 'all');
+const filterStatus = ref(restored.status || 'all');
+const expandedFaqIds = ref(Array.isArray(restored.expandedFaqIds) ? [...restored.expandedFaqIds] : []);
+
+bindWatchers({
+  search: searchQuery,
+  category: filterCategory,
+  status: filterStatus,
+  expandedFaqIds,
+  isSettingsCollapsed,
+});
 
 function toggleExpandAnswer(id) {
   if (expandedFaqIds.value.includes(id)) {
@@ -849,6 +866,7 @@ function openAddModal() {
 }
 
 function openEditModal(faq) {
+  markLastViewed(faq.id);
   isEditing.value = true;
   editingId.value = faq.id;
   faqForm.value = {

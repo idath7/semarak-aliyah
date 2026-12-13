@@ -402,7 +402,12 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(comp, idx) in filteredCompetitions" :key="comp.id">
+                  <tr
+                    v-for="(comp, idx) in filteredCompetitions"
+                    :key="comp.id"
+                    :data-session-row-id="comp.id"
+                    :class="{ 'table-last-viewed': String(lastViewedId) === String(comp.id) }"
+                  >
                     <td>
                       <span class="text-muted fw-semibold">{{ idx + 1 }}</span>
                     </td>
@@ -580,6 +585,7 @@ import { Head, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   generalJuknis: {
@@ -598,9 +604,16 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('juknis');
+const restored = restoreState({
+  activeTab: 'general',
+  uploadMode: 'file',
+  compSearch: '',
+  compCategory: 'all',
+});
 
 // Tab state: 'general' | 'competitions'
-const activeTab = ref('general');
+const activeTab = ref(restored.activeTab || 'general');
 
 // Count specific juknis
 const specificJuknisCount = computed(() => {
@@ -610,7 +623,7 @@ const specificJuknisCount = computed(() => {
 // =========================================================================
 // TAB 1: GENERAL JUKNIS STATE & ACTIONS
 // =========================================================================
-const uploadMode = ref('file'); // 'file' | 'url'
+const uploadMode = ref(restored.uploadMode || 'file'); // 'file' | 'url'
 const generalFileInput = ref(null);
 const selectedGeneralFile = ref(null);
 const generalUrlInput = ref('');
@@ -692,8 +705,15 @@ function confirmResetGeneral() {
 // =========================================================================
 // TAB 2: COMPETITIONS JUKNIS STATE & ACTIONS
 // =========================================================================
-const compSearchQuery = ref('');
-const compFilterCategory = ref('all');
+const compSearchQuery = ref(restored.compSearch || '');
+const compFilterCategory = ref(restored.compCategory || 'all');
+
+bindWatchers({
+  activeTab,
+  uploadMode,
+  compSearch: compSearchQuery,
+  compCategory: compFilterCategory,
+});
 
 const uniqueCategories = computed(() => {
   const cats = props.competitions.map(c => c.category_label || c.category || 'Kompetisi');
@@ -727,6 +747,7 @@ const selectedCompFile = ref(null);
 const isSubmittingCompJuknis = ref(false);
 
 function openUploadModal(comp) {
+  markLastViewed(comp.id);
   activeUploadComp.value = comp;
   selectedCompFile.value = null;
   isUploadModalOpen.value = true;

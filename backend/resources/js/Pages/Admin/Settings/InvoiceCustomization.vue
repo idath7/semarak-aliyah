@@ -5,6 +5,7 @@ import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useToast } from '@/Composables/useToast';
 import VelzonConfirmModal from '@/Components/VelzonConfirmModal.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   config: {
@@ -26,6 +27,11 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { restoreState: restoreInvSession, bindWatchers: bindInvWatchers } = useTableSession('settings-invoice');
+const invSessionRestored = restoreInvSession({
+  activeConfigTab: 'theme',
+  previewTheme: '',
+});
 
 const isSaving = ref(false);
 const isResetting = ref(false);
@@ -179,7 +185,7 @@ const stampTypeOptions = [
 ];
 
 // Interactive Preview Theme state
-const previewTheme = ref(normalizeThemeValue(props.config.theme || 'formal'));
+const previewTheme = ref(invSessionRestored.previewTheme ? normalizeThemeValue(invSessionRestored.previewTheme) : normalizeThemeValue(props.config.theme || 'formal'));
 watch(() => form.theme, (newVal) => {
   if (newVal) previewTheme.value = normalizeThemeValue(newVal);
 });
@@ -254,7 +260,12 @@ function removeSignatureImage() {
 }
 
 // Active Tab in configuration card
-const activeConfigTab = ref('theme');
+const activeConfigTab = ref(invSessionRestored.activeConfigTab || 'theme');
+
+bindInvWatchers({
+  activeConfigTab,
+  previewTheme,
+});
 
 // Submit Form
 function submitCustomization() {

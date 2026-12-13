@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   settings: {
@@ -12,6 +13,10 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { restoreState, bindWatchers } = useTableSession('settings-seo');
+const restored = restoreState({
+  activePreviewTab: 'google',
+});
 
 const form = useForm({
   seo_meta_title: props.settings.seo_meta_title || 'SEMARAK ALIYAH XIV 2026 - MA Unggulan Wahid Hasyim Balung',
@@ -27,7 +32,8 @@ const form = useForm({
   seo_theme_color: props.settings.seo_theme_color || '#8b5cf6',
 });
 
-const activePreviewTab = ref('google'); // 'google', 'whatsapp', 'facebook'
+const activePreviewTab = ref(restored.activePreviewTab || 'google'); // 'google', 'whatsapp', 'facebook'
+bindWatchers({ activePreviewTab });
 const imagePreviewUrl = ref(props.settings.seo_og_image || '/assets/img/og-thumbnail.jpg');
 
 const ogHostname = computed(() => {

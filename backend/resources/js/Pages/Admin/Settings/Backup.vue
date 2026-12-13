@@ -4,6 +4,7 @@ import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   backups: {
@@ -25,13 +26,25 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('settings-backup');
+const restored = restoreState({
+  activeTab: 'list',
+  search: '',
+  filterFormat: 'all',
+});
 
 // Active Tab State
-const activeTab = ref('list'); // 'list', 'restore', 'schedule', 'gdrive'
+const activeTab = ref(restored.activeTab || 'list'); // 'list', 'restore', 'schedule', 'gdrive'
 
 // Filter & Search Backups
-const searchQuery = ref('');
-const filterFormat = ref('all');
+const searchQuery = ref(restored.search || '');
+const filterFormat = ref(restored.filterFormat || 'all');
+
+bindWatchers({
+  activeTab,
+  search: searchQuery,
+  filterFormat,
+});
 
 const formatOptions = [
   { value: 'all', label: 'Semua Format (.zip & .json)' },
@@ -461,7 +474,13 @@ async function testGdriveConnection() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="item in filteredBackups" :key="item.filename">
+                  <tr
+                  v-for="item in filteredBackups"
+                  :key="item.filename"
+                  :data-session-row-id="item.filename"
+                  :class="{ 'table-last-viewed': String(lastViewedId) === String(item.filename) }"
+                  @click="markLastViewed(item.filename)"
+                >
                     <td class="ps-3 py-3">
                       <div class="d-flex align-items-center gap-3">
                         <div 

@@ -5,6 +5,7 @@ import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   competitions: { type: Array, default: () => [] },
@@ -37,12 +38,44 @@ const primaryBank = computed(() => {
 
 const toast = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
+const { hasSavedSession, restoreState, bindWatchers, saveNow } = useTableSession('form-builder');
+
+const fbUrlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+const fbPathMatch = typeof window !== 'undefined' ? window.location.pathname.match(/\/admin\/form-builder\/([^/]+)/) : null;
+const explicitCompInUrl = fbUrlParams.get('comp') || (fbPathMatch ? decodeURIComponent(fbPathMatch[1]) : '');
+
+const fbRestored = restoreState({
+  comp: props.selectedCompetition?.id || props.competitions[0]?.id || '',
+  viewMode: 'split',
+  previewDevice: 'desktop',
+  activeSectionTab: 'section_1',
+}, explicitCompInUrl ? { comp: explicitCompInUrl } : {});
 
 // Navigation & View Mode State
 const currentCompId = ref(props.selectedCompetition?.id || props.competitions[0]?.id || '');
-const viewMode = ref('split'); // 'builder' (Editor Saja) | 'split' (Berdampingan) | 'preview' (Pratinjau Saja)
-const previewDevice = ref('desktop'); // 'desktop' | 'mobile'
-const activeSectionTab = ref('section_1'); // 'section_1' | 'section_2' | 'section_3' | 'section_4'
+const viewMode = ref(fbRestored.viewMode || 'split'); // 'builder' (Editor Saja) | 'split' (Berdampingan) | 'preview' (Pratinjau Saja)
+const previewDevice = ref(fbRestored.previewDevice || 'desktop'); // 'desktop' | 'mobile'
+const activeSectionTab = ref(fbRestored.activeSectionTab || 'section_1'); // 'section_1' | 'section_2' | 'section_3' | 'section_4'
+
+bindWatchers({
+  comp: currentCompId,
+  viewMode,
+  previewDevice,
+  activeSectionTab,
+});
+
+onMounted(() => {
+  if (!explicitCompInUrl && hasSavedSession.value && fbRestored.comp && fbRestored.comp !== currentCompId.value) {
+    const exists = (props.competitions || []).some(c => String(c.id) === String(fbRestored.comp));
+    if (exists) {
+      router.get('/admin/form-builder', { comp: fbRestored.comp }, {
+        replace: true,
+        preserveState: false,
+        preserveScroll: true,
+      });
+    }
+  }
+});
 
 // Form Settings State (Headline & Submit Button)
 const formSettings = ref({
@@ -453,6 +486,12 @@ async function switchCompetition(compId) {
       return;
     }
   }
+  saveNow({
+    comp: compId,
+    viewMode: viewMode.value,
+    previewDevice: previewDevice.value,
+    activeSectionTab: activeSectionTab.value,
+  });
   router.get('/admin/form-builder', { comp: compId }, {
     preserveState: false,
     preserveScroll: true,

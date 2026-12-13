@@ -1764,6 +1764,7 @@ import { ref, computed } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import KustomisasiLayout from '@/Layouts/KustomisasiLayout.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   settings: {
@@ -1773,9 +1774,17 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { restoreState, bindWatchers } = useTableSession('kustomisasi-lanjutan');
+const restored = restoreState({
+  activeTab: 'hero',
+});
 
 // Active Tab: 'hero' | 'stats' | 'about' | 'banner' | 'popup' | 'wa' | 'countdown' | 'visual' | 'code'
-const activeTab = ref('hero');
+const activeTab = ref(restored.activeTab || 'hero');
+
+bindWatchers({
+  activeTab,
+});
 
 const filePreviewPosterUrl = ref(null);
 const filePreviewMascotUrl = ref(null);

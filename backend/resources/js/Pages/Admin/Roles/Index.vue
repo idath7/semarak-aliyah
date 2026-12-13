@@ -5,6 +5,7 @@ import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   roles: {
@@ -35,11 +36,25 @@ const props = defineProps({
 
 const { success, error, info } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('roles');
+
+const defaultRoleId = props.roles[0]?.id || 1;
+const rolesRestored = restoreState({
+  activeTab: 'matrix',
+  selectedRoleId: defaultRoleId,
+  permSearch: '',
+  moduleFilter: 'all',
+  statusPermFilter: 'all',
+  permKindFilter: 'all',
+  userSearch: '',
+});
+
+const restoredRoleExists = (props.roles || []).some(r => String(r.id) === String(rolesRestored.selectedRoleId));
 
 // -----------------------------------------------------------------------------
 // TABS NAVIGATION STATE
 // -----------------------------------------------------------------------------
-const activeTab = ref('matrix'); // 'matrix' | 'roles' | 'users'
+const activeTab = ref(rolesRestored.activeTab || 'matrix'); // 'matrix' | 'roles' | 'users'
 
 // -----------------------------------------------------------------------------
 // STANDARDIZED ROLE BADGE & ICON HELPERS
@@ -120,7 +135,7 @@ function getRoleIcon(roleKey) {
 // ROLE MATRIX STATE
 // -----------------------------------------------------------------------------
 // Peran aktif yang sedang diatur izinnya
-const selectedRoleId = ref(props.roles[0]?.id || 1);
+const selectedRoleId = ref(restoredRoleExists ? Number(rolesRestored.selectedRoleId) : defaultRoleId);
 
 const selectedRole = computed(() => {
   return props.roles.find(r => r.id === selectedRoleId.value) || props.roles[0];
@@ -271,10 +286,10 @@ function setReadOnlyMode() {
 // -----------------------------------------------------------------------------
 // MATRIX LIVE SEARCH & FILTERING
 // -----------------------------------------------------------------------------
-const permSearch = ref('');
-const moduleFilter = ref('all');
-const statusPermFilter = ref('all'); // 'all' | 'active' | 'inactive'
-const permKindFilter = ref('all'); // 'all' | 'view' | 'manage' | 'system'
+const permSearch = ref(rolesRestored.permSearch || '');
+const moduleFilter = ref(rolesRestored.moduleFilter || 'all');
+const statusPermFilter = ref(rolesRestored.statusPermFilter || 'all'); // 'all' | 'active' | 'inactive'
+const permKindFilter = ref(rolesRestored.permKindFilter || 'all'); // 'all' | 'view' | 'manage' | 'system'
 
 const filteredPermissionsGrouped = computed(() => {
   const query = permSearch.value.trim().toLowerCase();
@@ -638,7 +653,17 @@ async function handleDeleteRole(role) {
 // -----------------------------------------------------------------------------
 // USER OVERRIDE PERMISSIONS STATE
 // -----------------------------------------------------------------------------
-const userSearch = ref('');
+const userSearch = ref(rolesRestored.userSearch || '');
+
+bindWatchers({
+  activeTab,
+  selectedRoleId,
+  permSearch,
+  moduleFilter,
+  statusPermFilter,
+  permKindFilter,
+  userSearch,
+});
 const isUserModalOpen = ref(false);
 const selectedUser = ref(null);
 const selectedUserRole = ref('');
@@ -677,6 +702,7 @@ const filteredUsers = computed(() => {
 });
 
 function openUserOverrideModal(user) {
+  markLastViewed(user.id);
   selectedUser.value = user;
   selectedUserRole.value = user.role || 'panitia';
   selectedUserCompId.value = user.competition_id || '';
@@ -1719,7 +1745,11 @@ async function handleBulkResetAllUsers() {
                   <tr 
                     v-for="user in filteredUsers" 
                     :key="user.id"
-                    :class="{ 'table-active': selectedUserIds.includes(user.id) }"
+                    :data-session-row-id="user.id"
+                    :class="{
+                      'table-active': selectedUserIds.includes(user.id),
+                      'table-last-viewed': String(lastViewedId) === String(user.id),
+                    }"
                   >
                     <td class="ps-3 py-3">
                       <input 

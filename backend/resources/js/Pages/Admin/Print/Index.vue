@@ -2,13 +2,19 @@
 import { ref, computed } from 'vue';
 import { Head } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   participants: Array,
   competitions: Array,
 });
 
-const selectedComp = ref('all');
+const { restoreState, bindWatchers } = useTableSession('admin-print-studio');
+const restored = restoreState({
+  selectedComp: 'all',
+});
+const selectedComp = ref(restored.selectedComp || 'all');
+bindWatchers({ selectedComp });
 
 const filteredParticipants = computed(() => {
   if (selectedComp.value === 'all') return props.participants;

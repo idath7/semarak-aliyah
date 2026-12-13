@@ -61,9 +61,10 @@ const props = defineProps({
 });
 
 const toast = useToast();
-const { restoreState: restoreCertSession, bindWatchers: bindCertWatchers, resetSession: resetCertSession } = useTableSession('certificates');
+const { lastViewedId: lastViewedCertId, restoreState: restoreCertSession, bindWatchers: bindCertWatchers, markLastViewed: markLastViewedCert, resetSession: resetCertSession } = useTableSession('certificates');
 const certRestored = restoreCertSession({
   activeTab: 'list',
+  editingTemplate: 'juara',
   search: '',
   competition: 'all',
   target: 'all',
@@ -76,7 +77,7 @@ const certRestored = restoreCertSession({
 const activeTab = ref(certRestored.activeTab || 'list');
 
 // Template Aktif yang Sedang Dikustomisasi: 'juara' | 'peserta' | 'pendamping'
-const currentEditingTemplate = ref('juara');
+const currentEditingTemplate = ref(certRestored.editingTemplate || 'juara');
 
 const getInitTmpl = (key, defaultGiven, defaultPredIntro, defaultPredColor) => {
   const t = props.certificateConfig?.templates?.[key] || {};
@@ -383,6 +384,7 @@ const perPage = ref(Number(certRestored.perPage) || 25);
 
 bindCertWatchers({
   activeTab,
+  editingTemplate: currentEditingTemplate,
   search: searchQuery,
   competition: selectedCompetition,
   target: selectedTarget,
@@ -519,6 +521,7 @@ function resetFilters() {
 
 // Actions
 function printSingleCertificate(item) {
+  markLastViewedCert(item.id);
   const chosenRank = rowRanks.value[item.id] || 'Peserta';
   const url = `/admin/sertifikat/cetak/${item.registration_id}?target=${item.target}&rank=${encodeURIComponent(chosenRank)}&recipient=${encodeURIComponent(item.recipient_name)}`;
   window.open(url, '_blank');
@@ -882,7 +885,12 @@ const samplePredicate = computed(() => {
                   </tr>
                 </thead>
                 <tbody class="fs-12">
-                  <tr v-for="(item, idx) in paginatedCertificates" :key="item.id">
+                  <tr
+                    v-for="(item, idx) in paginatedCertificates"
+                    :key="item.id"
+                    :data-session-row-id="item.id"
+                    :class="{ 'table-last-viewed': String(lastViewedCertId) === String(item.id) }"
+                  >
                     <!-- Index -->
                     <td class="text-center text-muted fw-bold">
                       {{ (currentPage - 1) * perPage + idx + 1 }}

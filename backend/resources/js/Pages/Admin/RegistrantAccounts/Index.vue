@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useTableSession } from '@/Composables/useTableSession';
@@ -16,7 +16,7 @@ const props = defineProps({
 
 const { success, error } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
-const { hasSavedSession, restoreState, bindWatchers, resetSession } = useTableSession('registrant-accounts');
+const { lastViewedId, hasSavedSession, restoreState, bindWatchers, markLastViewed, resetSession } = useTableSession('registrant-accounts');
 
 // -----------------------------------------------------------------------------
 // FILTER & PENCARIAN STATE (SESSION LAST VIEW)
@@ -28,7 +28,11 @@ const restored = restoreState({
   login_method: 'all',
   district: 'all',
   per_page: 15,
-}, props.filters);
+  page: 1,
+}, {
+  ...(props.filters || {}),
+  page: props.registrants?.current_page || 1,
+});
 
 const searchInput = ref(restored.search || '');
 const roleFilter = ref(restored.role || 'all');
@@ -36,6 +40,7 @@ const statusFilter = ref(restored.status || 'all');
 const loginMethodFilter = ref(restored.login_method || 'all');
 const districtFilter = ref(restored.district || 'all');
 const perPage = ref(Number(restored.per_page) || 15);
+const currentPage = ref(Number(restored.page) || 1);
 
 bindWatchers({
   search: searchInput,
@@ -44,6 +49,13 @@ bindWatchers({
   login_method: loginMethodFilter,
   district: districtFilter,
   per_page: perPage,
+  page: currentPage,
+});
+
+watch(() => props.registrants?.current_page, (p) => {
+  if (p && Number(p) !== currentPage.value) {
+    currentPage.value = Number(p);
+  }
 });
 
 onMounted(() => {
@@ -54,9 +66,10 @@ onMounted(() => {
       statusFilter.value !== 'all' ||
       loginMethodFilter.value !== 'all' ||
       districtFilter.value !== 'all' ||
-      perPage.value !== 15
+      perPage.value !== 15 ||
+      currentPage.value > 1
     ) {
-      applyFilters();
+      applyFilters({ page: currentPage.value });
     }
   }
 });
@@ -103,7 +116,11 @@ function handleSearchInput() {
   }, 400);
 }
 
-function applyFilters() {
+function applyFilters(opts = {}) {
+  const targetPage = (opts && typeof opts === 'object' && typeof opts.page === 'number' && opts.page > 1)
+    ? opts.page
+    : undefined;
+  currentPage.value = targetPage || 1;
   router.get('/admin/akun-pendaftar', {
     search: searchInput.value || undefined,
     role: roleFilter.value !== 'all' ? roleFilter.value : undefined,
@@ -111,6 +128,7 @@ function applyFilters() {
     login_method: loginMethodFilter.value !== 'all' ? loginMethodFilter.value : undefined,
     district: districtFilter.value !== 'all' ? districtFilter.value : undefined,
     per_page: perPage.value !== 15 ? perPage.value : undefined,
+    page: targetPage,
   }, {
     preserveState: true,
     preserveScroll: true,
@@ -125,6 +143,7 @@ function resetFilters() {
   loginMethodFilter.value = 'all';
   districtFilter.value = 'all';
   perPage.value = 15;
+  currentPage.value = 1;
   resetSession();
   router.get('/admin/akun-pendaftar', {}, {
     preserveState: true,
@@ -248,6 +267,7 @@ const modalDistrictOptions = computed(() => {
 });
 
 function openEditModal(item) {
+  markLastViewed(item.id);
   editErrors.value = {};
   editForm.value = {
     id: item.id,
@@ -642,7 +662,13 @@ function triggerExportCsv() {
                 </td>
               </tr>
 
-              <tr v-for="(item, idx) in registrants.data" :key="item.id" class="table-row-item">
+              <tr
+                v-for="(item, idx) in registrants.data"
+                :key="item.id"
+                :data-session-row-id="item.id"
+                class="table-row-item"
+                :class="{ 'table-last-viewed': String(lastViewedId) === String(item.id) }"
+              >
                 <!-- No -->
                 <td class="ps-3.5 text-muted fs-12 fw-medium">
                   {{ (registrants.current_page - 1) * registrants.per_page + idx + 1 }}

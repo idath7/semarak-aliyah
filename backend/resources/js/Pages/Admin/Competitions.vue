@@ -760,6 +760,7 @@ function submitCreate() {
 
 // Open Edit Modal
 function openEditModal(comp) {
+  markLastViewed(comp.id);
   editForm.clearErrors();
   editForm.id = comp.id;
   editForm.coordinator_id = comp.coordinator_id || null;
@@ -1320,7 +1321,12 @@ function confirmDelete() {
                       Tidak ada cabang lomba yang sesuai dengan filter atau kata kunci.
                     </td>
                   </tr>
-                  <tr v-for="(comp, idx) in filteredCompetitions" :key="comp.id">
+                  <tr
+                    v-for="(comp, idx) in filteredCompetitions"
+                    :key="comp.id"
+                    :data-session-row-id="comp.id"
+                    :class="{ 'table-last-viewed': String(lastViewedId) === String(comp.id) }"
+                  >
                     <td class="text-center text-muted fs-12">{{ idx + 1 }}</td>
                     <td>
                       <div class="fw-medium text-dark fs-13">{{ comp.title }}</div>
@@ -1557,6 +1563,7 @@ function confirmDelete() {
                         <!-- Pintasan TM Button -->
                         <Link 
                           :href="`/admin/tm?comp=${comp.id}`"
+                          @click="markLastViewed(comp.id)"
                           class="btn btn-sm btn-outline-info"
                           :title="`Pintasan Manajemen TM & Pengundian: ${comp.title}`"
                         >
@@ -1585,6 +1592,7 @@ function confirmDelete() {
                         <!-- Form Builder Button -->
                         <Link 
                           :href="`/admin/form-builder/${comp.id}`"
+                          @click="markLastViewed(comp.id)"
                           class="btn btn-sm btn-outline-warning"
                           :title="`Atur Formulir Pendaftaran: ${comp.title}`"
                         >

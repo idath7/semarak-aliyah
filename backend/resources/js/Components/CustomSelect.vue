@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch, useSlots } from 'vue';
+import { usePage } from '@inertiajs/vue3';
 
 const props = defineProps({
   modelValue: {
@@ -73,9 +74,18 @@ const dropdownRef = ref(null);
 const searchInputRef = ref(null);
 const optionsScrollRef = ref(null);
 
+let inertiaPage = null;
+try {
+  inertiaPage = usePage();
+} catch (e) {
+  inertiaPage = null;
+}
+
 function getPersistStorageKey() {
   if (!props.persistKey) return null;
-  const uid = (typeof window !== 'undefined' && window.__pageProps?.auth?.user?.id) || 'guest';
+  const adminId = inertiaPage?.props?.auth?.user?.id ?? (typeof window !== 'undefined' ? window.__pageProps?.auth?.user?.id : null);
+  const regId = inertiaPage?.props?.auth?.registrant?.id ?? (typeof window !== 'undefined' ? window.__pageProps?.auth?.registrant?.id : null);
+  const uid = adminId ? String(adminId) : (regId ? `reg_${regId}` : 'guest');
   return `semarak_admin_select:${uid}:${props.persistKey}`;
 }
 

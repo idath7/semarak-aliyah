@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 import { getWaChatUrl } from '@/Utils/whatsapp';
 
 const props = defineProps({
@@ -26,6 +27,15 @@ const props = defineProps({
 });
 
 const toast = useToast();
+const { lastViewedId, hasSavedSession, restoreState, bindWatchers, markLastViewed, saveNow } = useTableSession('technical-meeting');
+const tmUrlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+const explicitCompInUrl = tmUrlParams.get('comp') || '';
+const tmRestored = restoreState({
+  comp: props.selectedCompId || props.activeComp?.id || '',
+  search: '',
+  filterStatus: 'all',
+  compSearch: '',
+}, explicitCompInUrl ? { comp: explicitCompInUrl } : {});
 
 // Committee Leadership & Coordinator Role Helpers
 const canModifyActiveComp = computed(() => {
@@ -59,9 +69,34 @@ watch(() => props.participants, (newVal) => {
 }, { deep: true });
 
 // Filters & Search
-const searchQuery = ref('');
-const filterStatus = ref('all'); // all, drawn, undrawn
-const compSearchQuery = ref('');
+const activeCompIdState = ref(props.selectedCompId || props.activeComp?.id || '');
+const searchQuery = ref(tmRestored.search || '');
+const filterStatus = ref(tmRestored.filterStatus || 'all'); // all, drawn, undrawn
+const compSearchQuery = ref(tmRestored.compSearch || '');
+
+watch(() => props.selectedCompId || props.activeComp?.id, (val) => {
+  if (val) activeCompIdState.value = val;
+});
+
+bindWatchers({
+  comp: activeCompIdState,
+  search: searchQuery,
+  filterStatus,
+  compSearch: compSearchQuery,
+});
+
+onMounted(() => {
+  if (!explicitCompInUrl && hasSavedSession.value && tmRestored.comp && tmRestored.comp !== activeCompIdState.value) {
+    const exists = (props.competitions || []).some(c => String(c.id) === String(tmRestored.comp));
+    if (exists) {
+      router.visit(`/admin/tm?comp=${encodeURIComponent(tmRestored.comp)}`, {
+        replace: true,
+        preserveState: true,
+        preserveScroll: true,
+      });
+    }
+  }
+});
 
 // Filtered Competitions for Sidebar/Dropdown
 const filteredCompetitions = computed(() => {
@@ -134,6 +169,13 @@ function syncFromCompetitionData() {
 }
 
 function selectCompetition(compId) {
+  activeCompIdState.value = compId;
+  saveNow({
+    comp: compId,
+    search: searchQuery.value,
+    filterStatus: filterStatus.value,
+    compSearch: compSearchQuery.value,
+  });
   router.visit(`/admin/tm?comp=${compId}`, {
     preserveState: true,
     preserveScroll: true,
@@ -219,6 +261,7 @@ const editOrderForm = useForm({
 });
 
 function openEditOrderModal(p) {
+  markLastViewed(p.id);
   if (!canModifyActiveComp.value) {
     toast.error('Akses Terbatas: Hanya Koordinator cabang ini atau Pimpinan Panitia yang berwenang mengubah nomor urut delegasi.');
     return;
@@ -1287,7 +1330,12 @@ function hexToRgbaPreview(hex, alpha = 0.15) {
                     </td>
                   </tr>
 
-                  <tr v-for="p in filteredParticipants" :key="p.id">
+                  <tr
+                    v-for="p in filteredParticipants"
+                    :key="p.id"
+                    :data-session-row-id="p.id"
+                    :class="{ 'table-last-viewed': String(lastViewedId) === String(p.id) }"
+                  >
                     <!-- Nomor Undian Badge / Number -->
                     <td class="text-center">
                       <span 

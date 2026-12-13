@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   galleries: { type: Array, default: () => [] },
@@ -10,6 +11,14 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('gallery');
+const restored = restoreState({
+  search: '',
+  filterRow: 'all',
+  filterStatus: 'all',
+  viewMode: 'grid',
+  showSettingsCard: false,
+});
 
 // 1. Settings Form State
 const settingsForm = ref({
@@ -20,7 +29,7 @@ const settingsForm = ref({
 });
 
 const isSavingSettings = ref(false);
-const showSettingsCard = ref(false);
+const showSettingsCard = ref(Boolean(restored.showSettingsCard));
 
 function saveSettings() {
   isSavingSettings.value = true;
@@ -43,10 +52,18 @@ function quickToggleGalleryActive() {
 }
 
 // 2. Filter & View State
-const searchQuery = ref('');
-const filterRow = ref('all'); // 'all', '1', '2'
-const filterStatus = ref('all'); // 'all', 'active', 'inactive'
-const viewMode = ref('grid'); // 'grid' | 'table'
+const searchQuery = ref(restored.search || '');
+const filterRow = ref(restored.filterRow || 'all'); // 'all', '1', '2'
+const filterStatus = ref(restored.filterStatus || 'all'); // 'all', 'active', 'inactive'
+const viewMode = ref(restored.viewMode || 'grid'); // 'grid' | 'table'
+
+bindWatchers({
+  search: searchQuery,
+  filterRow,
+  filterStatus,
+  viewMode,
+  showSettingsCard,
+});
 
 const filteredGalleries = computed(() => {
   return props.galleries.filter(item => {
@@ -163,6 +180,7 @@ function openCreateModal(targetRow = 1) {
 }
 
 function openEditModal(item) {
+  markLastViewed(item.id);
   isEditing.value = true;
   editingId.value = item.id;
   imagePreview.value = item.image_path || null;
@@ -778,7 +796,12 @@ function executeDelete() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(item, index) in filteredGalleries" :key="item.id">
+                  <tr
+                  v-for="(item, index) in filteredGalleries"
+                  :key="item.id"
+                  :data-session-row-id="item.id"
+                  :class="{ 'table-last-viewed': String(lastViewedId) === String(item.id) }"
+                >
                     <td class="text-muted fs-12 fw-medium">{{ index + 1 }}</td>
                     <td>
                       <img 

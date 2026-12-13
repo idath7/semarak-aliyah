@@ -236,7 +236,12 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(comp, idx) in filteredCompetitions" :key="comp.id">
+                  <tr
+                    v-for="(comp, idx) in filteredCompetitions"
+                    :key="comp.id"
+                    :data-session-row-id="comp.id"
+                    :class="{ 'table-last-viewed': String(lastViewedId) === String(comp.id) }"
+                  >
                     <td>
                       <span class="text-muted fw-semibold">{{ idx + 1 }}</span>
                     </td>
@@ -1229,6 +1234,7 @@ import { ref, computed, watch } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useToast } from '@/Composables/useToast';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   competitions: {
@@ -1250,13 +1256,25 @@ const props = defineProps({
 });
 
 const { success, error } = useToast();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('biaya-registrasi');
+const restored = restoreState({
+  activeTab: 'competitions',
+  search: '',
+  category: 'all',
+});
 
 // Tab state: 'competitions' | 'packages' | 'payment'
-const activeTab = ref('competitions');
+const activeTab = ref(restored.activeTab || 'competitions');
 
 // Search & Filter state
-const searchQuery = ref('');
-const filterCategory = ref('all');
+const searchQuery = ref(restored.search || '');
+const filterCategory = ref(restored.category || 'all');
+
+bindWatchers({
+  activeTab,
+  search: searchQuery,
+  category: filterCategory,
+});
 
 const uniqueCategories = computed(() => {
   const cats = props.competitions.map(c => c.category_label || c.category || 'Kompetisi');
@@ -1289,6 +1307,7 @@ const editFeeValue = ref(50000);
 const isSubmittingFee = ref(false);
 
 function openEditFeeModal(comp) {
+  markLastViewed(comp.id);
   activeEditingComp.value = comp;
   editFeeValue.value = Number(comp.fee || 50000);
   isEditFeeModalOpen.value = true;

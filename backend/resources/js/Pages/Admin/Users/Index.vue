@@ -20,7 +20,7 @@ const props = defineProps({
 
 const { success, error } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
-const { hasSavedSession, restoreState, bindWatchers, resetSession } = useTableSession('users');
+const { lastViewedId, hasSavedSession, restoreState, bindWatchers, markLastViewed, resetSession } = useTableSession('users');
 
 // -----------------------------------------------------------------------------
 // FILTER & SEARCH STATE (SESSION LAST VIEW)
@@ -30,34 +30,51 @@ const restored = restoreState({
   role: '',
   division: '',
   status: '',
-}, props.filters);
+  page: 1,
+}, {
+  ...(props.filters || {}),
+  page: props.users?.current_page || 1,
+});
 
 const searchInput = ref(restored.search || '');
 const roleFilter = ref(restored.role || '');
 const divisionFilter = ref(restored.division || '');
 const statusFilter = ref(restored.status || '');
+const currentPage = ref(Number(restored.page) || 1);
 
 bindWatchers({
   search: searchInput,
   role: roleFilter,
   division: divisionFilter,
   status: statusFilter,
+  page: currentPage,
+});
+
+watch(() => props.users?.current_page, (p) => {
+  if (p && Number(p) !== currentPage.value) {
+    currentPage.value = Number(p);
+  }
 });
 
 onMounted(() => {
   if (typeof window !== 'undefined' && window.location.search === '' && hasSavedSession.value) {
-    if (searchInput.value || roleFilter.value || divisionFilter.value || statusFilter.value) {
-      applyFilters();
+    if (searchInput.value || roleFilter.value || divisionFilter.value || statusFilter.value || currentPage.value > 1) {
+      applyFilters({ page: currentPage.value });
     }
   }
 });
 
-function applyFilters() {
+function applyFilters(opts = {}) {
+  const targetPage = (opts && typeof opts === 'object' && typeof opts.page === 'number' && opts.page > 1)
+    ? opts.page
+    : undefined;
+  currentPage.value = targetPage || 1;
   router.get('/admin/pengguna', {
     search: searchInput.value || undefined,
     role: roleFilter.value || undefined,
     division: divisionFilter.value || undefined,
     status: statusFilter.value || undefined,
+    page: targetPage,
   }, {
     preserveState: true,
     preserveScroll: true,
@@ -69,6 +86,7 @@ function resetFilters() {
   roleFilter.value = '';
   divisionFilter.value = '';
   statusFilter.value = '';
+  currentPage.value = 1;
   resetSession();
   router.get('/admin/pengguna', {}, {
     preserveState: true,
@@ -201,6 +219,7 @@ function openCreateModal() {
 }
 
 function openEditModal(user) {
+  markLastViewed(user.id);
   isEditing.value = true;
   formErrors.value = {};
   showPassword.value = false;
@@ -829,7 +848,12 @@ async function executeSync() {
                 </td>
               </tr>
 
-              <tr v-for="(user, idx) in users.data" :key="user.id">
+              <tr
+                v-for="(user, idx) in users.data"
+                :key="user.id"
+                :data-session-row-id="user.id"
+                :class="{ 'table-last-viewed': String(lastViewedId) === String(user.id) }"
+              >
                 <td class="text-center text-muted fw-semibold">
                   {{ (users.current_page - 1) * users.per_page + idx + 1 }}
                 </td>

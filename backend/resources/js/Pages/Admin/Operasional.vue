@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   initialTab: { type: String, default: 'overview' },
@@ -17,10 +18,27 @@ const props = defineProps({
 });
 
 const { confirm: confirmDialog } = useConfirmDialog();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('operasional');
+
+const opUrlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+const opExplicitFilters = {};
+if (opUrlParams.get('tab')) opExplicitFilters.activeTab = opUrlParams.get('tab');
+if (opUrlParams.get('comp')) opExplicitFilters.activeComp = opUrlParams.get('comp');
+
+const opRestored = restoreState({
+  activeTab: props.initialTab || 'overview',
+  activeComp: props.initialComp || (props.competitions[0]?.id || 'albanjari'),
+  berkasFilterStatus: 'all',
+  berkasSearch: '',
+  printSearch: '',
+  printCompFilter: 'all',
+}, opExplicitFilters);
+
+const restoredCompValid = (props.competitions || []).some(c => String(c.id) === String(opRestored.activeComp));
 
 // Navigation state
-const activeTab = ref(props.initialTab || 'overview');
-const activeCompetitionId = ref(props.initialComp || (props.competitions[0]?.id || 'albanjari'));
+const activeTab = ref(opRestored.activeTab || props.initialTab || 'overview');
+const activeCompetitionId = ref(restoredCompValid ? opRestored.activeComp : (props.initialComp || (props.competitions[0]?.id || 'albanjari')));
 
 // Live reactive data states
 const localStats = ref({ ...props.stats });
@@ -201,8 +219,8 @@ async function undoCheckin(id) {
 // -------------------------------------------------------------
 // TAB 3: VERIFIKASI BERKAS LOGIC
 // -------------------------------------------------------------
-const berkasFilterStatus = ref('all');
-const berkasSearch = ref('');
+const berkasFilterStatus = ref(opRestored.berkasFilterStatus || 'all');
+const berkasSearch = ref(opRestored.berkasSearch || '');
 const selectedBerkasItem = ref(null);
 const berkasNotes = ref('');
 const isSavingVerification = ref(false);
@@ -220,6 +238,7 @@ const filteredBerkasDelegates = computed(() => {
 });
 
 function selectBerkasForReview(item) {
+  markLastViewed(item.id);
   selectedBerkasItem.value = item;
   berkasNotes.value = item.verification_notes || '';
 }
@@ -679,8 +698,17 @@ async function generateBracket() {
 // -------------------------------------------------------------
 // TAB 6: PRINT STUDIO LOGIC
 // -------------------------------------------------------------
-const printSearch = ref('');
-const printCompFilter = ref('all');
+const printSearch = ref(opRestored.printSearch || '');
+const printCompFilter = ref(opRestored.printCompFilter || 'all');
+
+bindWatchers({
+  activeTab,
+  activeComp: activeCompetitionId,
+  berkasFilterStatus,
+  berkasSearch,
+  printSearch,
+  printCompFilter,
+});
 
 const printableDelegates = computed(() => {
   return delegatesList.value.filter(d => {

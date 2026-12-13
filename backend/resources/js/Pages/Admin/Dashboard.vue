@@ -6,6 +6,7 @@ import { initEcho } from '@/echo';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { usePermission } from '@/Composables/usePermission';
+import { useTableSession } from '@/Composables/useTableSession';
 import { getWaChatUrl } from '@/Utils/whatsapp';
 
 const page = usePage();
@@ -31,16 +32,31 @@ const props = defineProps({
   activities: { type: Array, default: () => [] },
 });
 
-const searchQuery = ref('');
-const selectedStatus = ref('all');
-const selectedCompetition = ref('all');
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('admin-dashboard');
+const restored = restoreState({
+  search: '',
+  status: 'all',
+  competition: 'all',
+  activityFilter: 'all',
+});
+
+const searchQuery = ref(restored.search || '');
+const selectedStatus = ref(restored.status || 'all');
+const selectedCompetition = ref(restored.competition || 'all');
 const registrationsList = ref([...props.registrations]);
 const competitionsList = ref([...props.competitions]);
 
 // Recent Activity State (Velzon Official Theme Design)
 const activitiesList = ref([...props.activities]);
-const selectedActivityFilter = ref('all');
+const selectedActivityFilter = ref(restored.activityFilter || 'all');
 const isActivityDropdownOpen = ref(false);
+
+bindWatchers({
+  search: searchQuery,
+  status: selectedStatus,
+  competition: selectedCompetition,
+  activityFilter: selectedActivityFilter,
+});
 
 const activityFilterLabel = computed(() => {
   if (selectedActivityFilter.value === 'panitia') return 'Aktivitas Panitia';
@@ -179,6 +195,7 @@ function toggleVerification(reg) {
 
 // Open Detail Modal
 function openDetailModal(reg) {
+  markLastViewed(reg.id);
   activeDetailItem.value = reg;
   verificationNotes.value = reg.verification_notes || '';
   showDetailModal.value = true;
@@ -716,7 +733,12 @@ onMounted(() => {
                       Tidak ada data pendaftaran yang sesuai dengan pencarian atau filter.
                     </td>
                   </tr>
-                  <tr v-for="(reg, idx) in filteredRegistrations" :key="reg.id">
+                  <tr
+                  v-for="(reg, idx) in filteredRegistrations"
+                  :key="reg.id"
+                  :data-session-row-id="reg.id"
+                  :class="{ 'table-last-viewed': String(lastViewedId) === String(reg.id) }"
+                >
                     <td class="text-center text-muted fs-12">{{ idx + 1 }}</td>
                     <td>
                       <span class="fw-bold font-mono text-primary fs-12">{{ reg.reg_code }}</span>

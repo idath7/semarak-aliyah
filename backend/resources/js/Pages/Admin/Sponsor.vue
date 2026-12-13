@@ -4,6 +4,7 @@ import { Head, router } from '@inertiajs/vue3';
 import VelzonLayout from '@/Layouts/VelzonLayout.vue';
 import { useToast } from '@/Composables/useToast';
 import { useConfirmDialog } from '@/Composables/useConfirmDialog';
+import { useTableSession } from '@/Composables/useTableSession';
 
 const props = defineProps({
   sponsors: { type: Array, default: () => [] },
@@ -12,6 +13,12 @@ const props = defineProps({
 
 const { success, error } = useToast();
 const { confirm: confirmDialog } = useConfirmDialog();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('sponsor');
+const restored = restoreState({
+  search: '',
+  filterMode: 'all',
+  viewMode: 'grid',
+});
 
 // 1. Settings Form State
 const settingsForm = ref({
@@ -42,9 +49,15 @@ function saveSettings() {
 }
 
 // 2. Filter & View State
-const searchQuery = ref('');
-const filterMode = ref('all'); // 'all', 'logo_only', 'standard', 'active'
-const viewMode = ref('grid'); // 'grid' | 'table'
+const searchQuery = ref(restored.search || '');
+const filterMode = ref(restored.filterMode || 'all'); // 'all', 'logo_only', 'standard', 'active'
+const viewMode = ref(restored.viewMode || 'grid'); // 'grid' | 'table'
+
+bindWatchers({
+  search: searchQuery,
+  filterMode,
+  viewMode,
+});
 
 const filteredSponsors = computed(() => {
   return props.sponsors.filter(s => {
@@ -145,6 +158,7 @@ function openAddModal() {
 }
 
 function openEditModal(sponsor) {
+  markLastViewed(sponsor.id);
   isEditing.value = true;
   editingId.value = sponsor.id;
   logoPreview.value = sponsor.logo || null;
@@ -747,7 +761,12 @@ async function deleteSponsor(sponsor) {
                   </tr>
                 </thead>
                 <tbody class="fs-13">
-                  <tr v-for="sp in filteredSponsors" :key="sp.id">
+                  <tr
+                  v-for="sp in filteredSponsors"
+                  :key="sp.id"
+                  :data-session-row-id="sp.id"
+                  :class="{ 'table-last-viewed': String(lastViewedId) === String(sp.id) }"
+                >
                     <td class="font-mono text-muted">#{{ sp.sort_order }}</td>
                     <td>
                       <div 

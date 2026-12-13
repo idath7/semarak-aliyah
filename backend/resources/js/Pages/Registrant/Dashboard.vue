@@ -4,6 +4,7 @@ import { Head, Link, useForm, router, usePage } from '@inertiajs/vue3';
 import CustomSelect from '@/Components/CustomSelect.vue';
 import { useToast } from '@/Composables/useToast';
 import { useTheme } from '@/Composables/useTheme';
+import { useTableSession } from '@/Composables/useTableSession';
 import AvatarCropperModal from '@/Components/AvatarCropperModal.vue';
 
 const page = usePage();
@@ -22,6 +23,11 @@ const props = defineProps({
 
 const toast = useToast();
 const { isDark, toggleTheme, initTheme } = useTheme();
+const { lastViewedId, restoreState, bindWatchers, markLastViewed } = useTableSession('registrant-dashboard');
+const regSessionRestored = restoreState({
+  activeFilter: 'all',
+  search: '',
+});
 
 onMounted(() => {
   initTheme();
@@ -123,8 +129,13 @@ const packagePayment = computed(() => {
 });
 
 // Active tab filter: 'all' | 'pending' | 'verified' | 'rejected'
-const activeFilter = ref('all');
-const searchQuery = ref('');
+const activeFilter = ref(regSessionRestored.activeFilter || 'all');
+const searchQuery = ref(regSessionRestored.search || '');
+
+bindWatchers({
+  activeFilter,
+  search: searchQuery,
+});
 
 // Filtered Registrations
 const filteredRegistrations = computed(() => {
@@ -196,6 +207,7 @@ const isDetailModalOpen = ref(false);
 const detailReg = ref(null);
 
 function openDetailModal(reg) {
+  if (reg?.id) markLastViewed(reg.id);
   detailReg.value = reg;
   isDetailModalOpen.value = true;
 }
@@ -208,6 +220,7 @@ const printReg = ref(null);
 const printPreviewTheme = ref('paper'); // 'paper' | 'dark'
 
 function openPrintModal(reg) {
+  if (reg?.id) markLastViewed(reg.id);
   printReg.value = reg || detailReg.value;
   // Sesuaikan pratinjau dengan mode tema aktif saat ini
   printPreviewTheme.value = isDark.value ? 'dark' : 'paper';
@@ -976,7 +989,12 @@ const copyInvoiceLink = (item) => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="reg in filteredRegistrations" :key="reg.id">
+                <tr
+                  v-for="reg in filteredRegistrations"
+                  :key="reg.id"
+                  :data-session-row-id="reg.id"
+                  :class="{ 'table-last-viewed': String(lastViewedId) === String(reg.id) }"
+                >
                   
                   <!-- Kode & Cabang Lomba -->
                   <td class="ps-4 py-3">
@@ -4216,5 +4234,20 @@ const copyInvoiceLink = (item) => {
     border-top: 1px solid #cbd5e1 !important;
     color: #64748b !important;
   }
+}
+
+tr.table-last-viewed td {
+  background-color: rgba(37, 99, 235, 0.08) !important;
+}
+tr.table-last-viewed td:first-child {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+[data-bs-theme="dark"] tr.table-last-viewed td,
+.dark tr.table-last-viewed td {
+  background-color: rgba(96, 165, 250, 0.14) !important;
+}
+[data-bs-theme="dark"] tr.table-last-viewed td:first-child,
+.dark tr.table-last-viewed td:first-child {
+  box-shadow: inset 3px 0 0 #60a5fa;
 }
 </style>

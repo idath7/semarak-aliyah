@@ -2,9 +2,14 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\OctaneSafeVite;
+use Closure;
+use Illuminate\Foundation\Vite;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
-use App\Models\User;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -19,12 +24,61 @@ class HandleInertiaRequests extends Middleware
 
     /**
      * Determines the current asset version.
+     * Selalu sinkron dengan hash berkas `public/build/manifest.json` terbaru di disk
+     * (tidak terkecoh oleh ASSET_URL maupun cache statis worker Octane).
      *
      * @see https://inertiajs.com/asset-versioning
      */
     public function version(Request $request): ?string
     {
+        $vite = app(Vite::class);
+        if ($vite instanceof OctaneSafeVite) {
+            $hash = $vite->currentManifestHash();
+            if ($hash !== null) {
+                return $hash;
+            }
+        }
+
+        $manifest = public_path('build/manifest.json');
+        clearstatcache(true, $manifest);
+        if (is_file($manifest)) {
+            $hash = in_array('xxh128', hash_algos(), true)
+                ? @hash_file('xxh128', $manifest)
+                : @md5_file($manifest);
+            if ($hash !== false) {
+                return $hash;
+            }
+        }
+
         return parent::version($request);
+    }
+
+    /**
+     * Cegah proxy (NPM/Cloudflare) maupun bfcache browser menyimpan dokumen HTML
+     * Inertia lama yang menunjuk ke hash bundle Vite yang sudah dihapus pasca deploy.
+     */
+    public function handle(Request $request, Closure $next): Response
+    {
+        $response = parent::handle($request, $next);
+
+        if (
+            ! $response instanceof BinaryFileResponse
+            && ! $response instanceof StreamedResponse
+            && ($request->isMethod('GET') || $request->header('X-Inertia'))
+        ) {
+            $contentType = (string) $response->headers->get('Content-Type', '');
+            if (
+                $request->header('X-Inertia')
+                || str_contains($contentType, 'text/html')
+                || $response->getStatusCode() === 409
+            ) {
+                $response->headers->set('Cache-Control', 'no-cache, no-store, must-revalidate, private');
+                $response->headers->set('Pragma', 'no-cache');
+                $response->headers->set('Expires', '0');
+            }
+        }
+
+        return $response;
     }
 
     /**

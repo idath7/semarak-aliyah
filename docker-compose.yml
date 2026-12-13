@@ -207,11 +207,14 @@ services:
       retries: 5
 
   # ----------------------------------------------------------------------------
-  # 5. NODE.JS 22 TERBARU (ASSET BUILDER & VITE HOT RELOAD)
+  # 5. NODE.JS 22 TERBARU (ASSET BUILDER — PROFILE DEV UNTUK WATCH MODE)
+  # Produksi memanggil build satu kali via: ./docker-update.sh --smart / --frontend
+  # Development lokal (watch mode): docker compose --profile dev up -d node
   # ----------------------------------------------------------------------------
   node:
     image: node:22-alpine
     container_name: semarak_node_dev
+    profiles: ["dev"]
     restart: unless-stopped
     working_dir: /app
     volumes:

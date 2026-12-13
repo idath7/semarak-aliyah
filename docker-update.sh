@@ -178,15 +178,32 @@ build_frontend_smart() {
     fi
     echo "======================================================================"
 
+    # Hentikan daemon node watcher jika kebetulan masih aktif agar tidak terjadi race condition pada public/build
+    if is_service_running "node"; then
+        echo "• Menghentikan kontainer 'node' (vite --watch) agar build produksi bersih tanpa bentrok..."
+        docker compose --profile dev stop node >/dev/null 2>&1 || true
+    fi
+
     # Pastikan file hot Vite dev dihapus di mode produksi
     rm -f "$SCRIPT_DIR/backend/public/hot" 2>/dev/null || true
 
     if [ "$need_install" = "true" ]; then
-        docker compose run --rm --no-deps node sh -c "npm ci && npm run build"
+        docker compose --profile dev run --rm --no-deps node sh -c "npm ci && npm run build"
     else
-        docker compose run --rm --no-deps node sh -c "npm run build"
+        docker compose --profile dev run --rm --no-deps node sh -c "npm run build"
     fi
     echo "✓ Aset frontend produksi berhasil dikompilasi ke backend/public/build."
+}
+
+reload_octane_after_frontend() {
+    if is_service_running "frankenphp"; then
+        echo "======================================================================"
+        echo " [OCTANE] Menyegarkan Manifest Vite & Zero-Downtime Octane Reload..."
+        echo "======================================================================"
+        docker compose exec -T frankenphp php artisan view:clear >/dev/null 2>&1 || true
+        docker compose exec -T frankenphp php artisan octane:reload
+        echo "✓ Worker FrankenPHP Octane berhasil dimuat ulang (manifest Vite terbaru aktif)."
+    fi
 }
 
 build_frontend() {
@@ -259,7 +276,7 @@ run_security_audit() {
     echo "======================================================================"
     echo " [AUDIT] Memeriksa Keamanan Paket NPM (backend)..."
     echo "======================================================================"
-    docker compose run --rm --no-deps node npm audit
+    docker compose --profile dev run --rm --no-deps node npm audit
 }
 
 show_step_tag() {
@@ -291,6 +308,7 @@ smart_update() {
     local need_node_install=false
     local need_frontend_build=false
     local need_app_cache_reload=false
+    local need_octane_reload=false
     local need_reverb_restart=false
     local need_scheduler_restart=false
     local need_queue_restart=false
@@ -403,6 +421,7 @@ smart_update() {
 
     if [ "$need_node_install" = "true" ] || has_changed '^(backend/resources/(js|css|views)/|backend/vite\.config\.)' || [ ! -f "$SCRIPT_DIR/backend/public/build/manifest.json" ]; then
         need_frontend_build=true
+        need_octane_reload=true
     fi
 
     if has_changed '^(backend/app/|backend/routes/|backend/config/|backend/bootstrap/|backend/resources/views/|backend/database/seeders/)'; then
@@ -451,6 +470,7 @@ smart_update() {
     show_step_tag "$need_composer"         "Sinkronisasi Dependensi PHP (composer install --no-dev)"
     show_step_tag "$need_migrate"          "Migrasi Skema & Indeks Database PostgreSQL"
     show_step_tag "$need_app_cache_reload" "Optimasi Cache & Zero-Downtime Octane Reload"
+    show_step_tag "$need_octane_reload"    "Reload Worker Octane (Sinkronisasi Manifest Vite Baru)"
     show_step_tag "$need_php_restart"      "Restart FrankenPHP (Caddy/PHP.ini berubah)"
     show_step_tag "$need_reverb_restart"   "Restart WebSocket Server (Reverb)"
     show_step_tag "$need_scheduler_restart" "Restart Cron Scheduler Worker"
@@ -499,6 +519,8 @@ smart_update() {
     elif [ "$need_php_restart" = "true" ]; then
         echo "• Konfigurasi FrankenPHP berubah -> Me-restart frankenphp..."
         docker compose restart frankenphp
+    elif [ "$need_octane_reload" = "true" ]; then
+        reload_octane_after_frontend
     fi
 
     if [ "$need_reverb_restart" = "true" ] && is_service_running "reverb"; then
@@ -594,7 +616,7 @@ case "$MODE" in
     quick)    quick_update ;;
     rebuild)  full_rebuild ;;
     pull)     preflight_check && pull_latest_code ;;
-    frontend) preflight_check && build_frontend ;;
+    frontend) preflight_check && build_frontend && reload_octane_after_frontend ;;
     backup)   preflight_check && backup_database "manual" ;;
     status)   preflight_check && check_health ;;
     audit)    preflight_check && run_security_audit ;;
@@ -620,7 +642,7 @@ case "$MODE" in
             3) quick_update ;;
             4) full_rebuild ;;
             5) preflight_check && pull_latest_code ;;
-            6) preflight_check && build_frontend ;;
+            6) preflight_check && build_frontend && reload_octane_after_frontend ;;
             7) preflight_check && backup_database "manual" ;;
             8) preflight_check && check_health ;;
             9) preflight_check && run_security_audit ;;
